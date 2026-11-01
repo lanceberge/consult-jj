@@ -57,7 +57,6 @@
     (define-key map (kbd "p") #'consult-jj-git-push)
     (define-key map (kbd "N") #'consult-jj-new-dwim)
     (define-key map (kbd "n") #'consult-jj-new)
-    (define-key map (kbd "e") #'consult-jj-commit-edit)
     (define-key map (kbd "s") #'consult-jj-commit-squash)
     (define-key map (kbd "C-d") #'consult-jj-diff)
     (define-key map (kbd "d") #'consult-jj-commit-diff)
@@ -88,6 +87,10 @@
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj tag candidates.")
+
+(define-key consult-jj-commit-map (kbd "e") #'consult-jj-edit)
+(define-key consult-jj-bookmark-map (kbd "e") #'consult-jj-edit)
+(define-key consult-jj-tag-map (kbd "e") #'consult-jj-edit)
 
 (defvar consult-jj-diff-file-map
   (let ((map (make-sparse-keymap)))
@@ -231,7 +234,7 @@
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-set . consult-jj-embark--bookmark-set-target)
     (consult-jj-git-push . consult-jj-embark--single-commit-target)
-    (consult-jj-commit-edit . consult-jj-embark--commit-target)
+    (consult-jj-edit . consult-jj-embark--revision-target)
     (consult-jj-commit-squash . consult-jj-embark--commit-targets)
     (consult-jj-commit-diff . consult-jj-embark--commit-target)
     (consult-jj-commit-ediff . consult-jj-embark--commit-target)
@@ -455,20 +458,29 @@ repository root crosses the Embark seam."
             (consult-jj--commit-id commit)))))
 
 (cl-defun consult-jj-embark--revision-target
-    (&rest args &key run target &allow-other-keys)
-  "Pass ARGS to RUN with TARGET replaced by its carried revision."
-  (let ((bookmark (get-text-property 0 'consult-jj-bookmark target))
-        (commit (consult-jj-embark--carried-commit target)))
+    (&rest args &key run target candidates &allow-other-keys)
+  (let* ((selected (or candidates (list target)))
+         (target (car selected))
+         (bookmark (get-text-property 0 'consult-jj-bookmark target))
+         (tag (get-text-property 0 'consult-jj-tag target))
+         (commit (consult-jj-embark--carried-commit target)))
+    (unless (= (length selected) 1)
+      (user-error "consult-jj: Edit requires exactly one revision"))
     (apply run
            (plist-put
             (copy-sequence args)
-            :target
-            (cond
-             (bookmark (consult-jj-bookmark-revision bookmark))
-             (commit commit)
-             (t
-              (user-error
-               "consult-jj: Embark target does not carry a revision")))))))
+            :action
+            (let ((revision
+                   (cond
+                    (bookmark (consult-jj-bookmark-revision bookmark))
+                    (tag (consult-jj-tag-revision tag))
+                    (commit commit)
+                    (t
+                     (user-error
+                      "consult-jj: Embark target does not carry a revision")))))
+              (lambda (&rest _)
+                (interactive)
+                (consult-jj-edit revision)))))))
 
 (cl-defun consult-jj-embark--commit-target
     (&rest args &key run target &allow-other-keys)

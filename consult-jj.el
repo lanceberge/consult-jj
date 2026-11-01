@@ -74,6 +74,15 @@ confirmation, and `refuse' cancels the Split without confirmation."
                  (const :tag "Refuse" refuse))
   :group 'consult-jj)
 
+(defcustom consult-jj-edit-immutable-policy 'prompt
+  "How `consult-jj-edit' handles an immutable revision.
+The value `prompt' requests confirmation, `ignore' allows the edit without
+confirmation, and `refuse' cancels it without confirmation."
+  :type '(choice (const :tag "Prompt" prompt)
+                 (const :tag "Ignore" ignore)
+                 (const :tag "Refuse" refuse))
+  :group 'consult-jj)
+
 (defcustom consult-jj-bookmark-function #'consult-jj-collect-bookmarks
   "Function used by `consult-jj-bookmark' to collect bookmark candidates.
 The function receives the repository root and must return a list of
@@ -349,6 +358,31 @@ the repository root."
   nil)
 
 ;;;###autoload
+(defun consult-jj-edit (&optional revision)
+  (interactive)
+  (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
+         (default-directory root)
+         (revision (or revision
+                       (consult-jj-read-revision
+                        "Revision to edit: " root))))
+    (when revision
+      (let* ((revision-id (consult-jj--revision-id revision))
+             (immutable
+              (consult-jj-jj--revision-immutable-p revision-id root))
+             (ignore-immutable
+              (and immutable
+                   (or (eq consult-jj-edit-immutable-policy 'ignore)
+                       (and (eq consult-jj-edit-immutable-policy 'prompt)
+                            (consult-jj--confirm-ignore-immutable))))))
+        (when (or (not immutable) ignore-immutable)
+          (let ((consult-jj--commit-modified-root root))
+            (apply #'consult-jj-jj--run root
+                   (append (when ignore-immutable '("--ignore-immutable"))
+                           (list "edit" revision-id)))
+            (run-hooks 'consult-jj-commit-modified-hook)))))
+  nil))
+
+;;;###autoload
 (defun consult-jj-commit-describe (&optional commit description)
   "Replace COMMIT's description with DESCRIPTION.
 COMMIT may be a structured commit candidate or revision string.  Lisp callers
@@ -395,7 +429,7 @@ that provide COMMIT and DESCRIPTION do not prompt or invoke an editor."
   "Abandon COMMIT-ID under ROOT, asking before an immutable rewrite."
   (let ((result (consult-jj-jj--abandon commit-id root)))
     (when (and (eq result 'immutable)
-               (y-or-n-p "Commit is immutable, ignore: "))
+               (consult-jj--confirm-ignore-immutable))
       (setq result (consult-jj-jj--abandon commit-id root t)))
     (unless (eq result 'immutable)
       (run-hooks 'consult-jj-commit-modified-hook))))
@@ -1040,7 +1074,7 @@ allowing immutable rewrites."
               operation))))
       (when (and (eq consult-jj-squash-immutable-policy 'prompt)
                  (eq result 'immutable)
-                 (y-or-n-p "Commit is immutable, ignore: "))
+                 (consult-jj--confirm-ignore-immutable))
         (setq result (funcall ignore-operation)))
       (unless (eq result 'immutable)
         (let ((short-change-id
@@ -1063,7 +1097,7 @@ allowing immutable rewrites."
             operation))))
     (when (and (eq consult-jj-restore-immutable-policy 'prompt)
                (eq result 'immutable)
-               (y-or-n-p "Commit is immutable, ignore: "))
+                 (consult-jj--confirm-ignore-immutable))
       (setq result (funcall ignore-operation)))
     (unless (eq result 'immutable)
       (run-hooks 'consult-jj-commit-modified-hook))))
@@ -1181,7 +1215,7 @@ controls rewriting an immutable source."
              (split (eq consult-jj-split-immutable-policy 'ignore))))
         (when (and (eq consult-jj-split-immutable-policy 'prompt)
                    (eq result 'immutable)
-                   (y-or-n-p "Commit is immutable, ignore: "))
+                   (consult-jj--confirm-ignore-immutable))
           (setq result (split t)))
         (unless (eq result 'immutable)
           (run-hooks 'consult-jj-commit-modified-hook)))))
@@ -1461,6 +1495,9 @@ the move, or after tracking when the subsequent move fails."
   "Return the active Transient scope, or nil outside a transient."
   (when (bound-and-true-p transient-current-prefix)
     (transient-scope)))
+
+(defun consult-jj--confirm-ignore-immutable ()
+  (y-or-n-p "Commit is immutable, ignore? "))
 
 (defun consult-jj--root ()
   "Return the current project root, or signal a `user-error'."
