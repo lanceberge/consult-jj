@@ -2,7 +2,7 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "1.0"))
+;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -80,45 +80,60 @@ project root."
 
 (defun consult-jj-revision--select (configured-sources prompt root live-p)
   "Read a revision from CONFIGURED-SOURCES under ROOT using PROMPT.
-When LIVE-P is non-nil, register one refreshable combined source session."
+When LIVE-P is non-nil, register refreshable sessions for the sources."
   (let* ((default-directory root)
          (sources (consult--multi-enabled-sources configured-sources))
-         (initial (consult--multi-collection sources))
-         (collection
-          (if live-p
-              (consult-jj--live-candidate-collection
-               initial root 'revision nil
-               (lambda (refresh-root _tier _source-rev)
-                 (let ((default-directory refresh-root))
-                   (consult--multi-collection sources)))
-               (lambda (candidates _root) candidates))
-            initial))
+         (sources (if live-p
+                      (mapcar (lambda (source)
+                                (consult-jj-revision--live-source source root))
+                              sources)
+                    sources))
          (selected
-          (consult--read
-           collection
+          (consult--multi
+           sources
            :prompt prompt
-           :category 'multi-category
-           :async-wrap #'consult-jj--async-wrap
            :require-match t
            :sort nil
-           :history '(:input consult--line-history)
-           :predicate (apply-partially #'consult--multi-predicate sources)
-           :annotate (apply-partially #'consult--multi-annotate sources)
-           :group (apply-partially #'consult--multi-group sources)
-           :lookup (apply-partially #'consult--multi-lookup sources)
-           :preview-key (consult--multi-preview-key sources)
-           :narrow (consult--multi-narrow sources)
-           :state (consult--multi-state sources))))
+           :history '(:input consult--line-history))))
     (when selected
-      (setcar selected (consult-jj-revision--candidate-value (car selected)))
-      (when-let* ((history (plist-get (cdr selected) :history)))
-        (add-to-history history (car selected)))
-      (if (plist-member (cdr selected) :match)
-          (when-let* ((new (plist-get (cdr selected) :new)))
-            (funcall new (car selected)))
-        (when-let* ((action (plist-get (cdr selected) :action)))
-          (funcall action (car selected))))
-      (car selected))))
+      (consult-jj-revision--candidate-value (car selected)))))
+
+(defun consult-jj-revision--live-source (source root)
+  "Return a refreshable copy of SOURCE for revisions under ROOT."
+  (let* ((source (copy-sequence source))
+         (items (plist-get source :items))
+         (action (plist-get source :action))
+         (collect (lambda (refresh-root _tier _source-rev)
+                    (let ((default-directory refresh-root))
+                      (consult-jj-revision--live-items
+                       (if (functionp items) (funcall items) items)))))
+         (initial (funcall collect root nil nil)))
+    (cl-remf source :items)
+    (setq source
+          (plist-put source :async
+                     (consult-jj--live-candidate-collection
+                      initial root 'revision nil collect
+                      (lambda (candidates _root) candidates))))
+    (when action
+      (setq source
+            (plist-put source :action
+                       (lambda (candidate)
+                         (funcall action
+                                  (consult-jj-revision--candidate-value
+                                   candidate))))))
+    source))
+
+(defun consult-jj-revision--live-items (items)
+  "Turn ITEMS into strings while retaining paired candidate values."
+  (mapcar (lambda (item)
+            (if (consp item)
+                (let ((candidate (copy-sequence (car item))))
+                  (put-text-property 0 (length candidate)
+                                     'consult-jj-revision-value (cdr item)
+                                     candidate)
+                  candidate)
+              item))
+          items))
 
 (defun consult-jj-revision--new-child (revision)
   "Create one new child commit at structured REVISION."
@@ -142,7 +157,9 @@ When LIVE-P is non-nil, register one refreshable combined source session."
 (defun consult-jj-revision--candidate-value (candidate)
   "Return the structured revision represented by CANDIDATE."
   (if (stringp candidate)
-      (or (get-text-property 0 'consult-jj-tag candidate)
+      (or (get-text-property 0 'consult-jj-revision-value candidate)
+          (get-text-property 0 'consult-jj-bookmark candidate)
+          (get-text-property 0 'consult-jj-tag candidate)
           (get-text-property 0 'consult-jj-commit candidate)
           candidate)
     candidate))
