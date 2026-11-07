@@ -60,9 +60,8 @@ Sources may be omitted, reordered, or extended without advice."
 (defun consult-jj-revision ()
   "Select a Jujutsu revision and create a new child commit there."
   (interactive)
-  (let* ((root
-          (file-name-as-directory
-           (expand-file-name (consult-jj--root)))))
+  (let ((consult-async-split-style nil)
+        (root (file-name-as-directory (expand-file-name (consult-jj--root)))))
     (consult-jj-revision--select
      consult-jj-revision-sources "Jujutsu revisions: " root t))
   nil)
@@ -82,12 +81,11 @@ project root."
   "Read a revision from CONFIGURED-SOURCES under ROOT using PROMPT.
 When LIVE-P is non-nil, register refreshable sessions for the sources."
   (let* ((default-directory root)
-         (sources (consult--multi-enabled-sources configured-sources))
          (sources (if live-p
                       (mapcar (lambda (source)
                                 (consult-jj-revision--live-source source root))
-                              sources)
-                    sources))
+                              (consult--multi-enabled-sources configured-sources))
+                    configured-sources))
          (selected
           (consult--multi
            sources
