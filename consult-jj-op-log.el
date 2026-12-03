@@ -81,22 +81,14 @@ The `show' style previews `jj op show' output.  Nil disables preview."
                  (const :tag "No preview" nil))
   :group 'consult-jj)
 
-(defcustom consult-jj-op-revert-confirm 'prompt
-  "Whether `consult-jj-op-revert' confirms an unconfirmed operation.
-The value `prompt' requests confirmation.  Nil performs the operation
-without prompting."
-  :type '(choice (const :tag "Prompt" prompt)
-                 (const :tag "Do not prompt" nil))
+(defcustom consult-jj-op-revert-confirm t
+  "Whether to ask for confirmation before reverting an operation."
+  :type 'boolean
   :group 'consult-jj)
 
-(defcustom consult-jj-op-restore-confirm 'prompt
-  "Whether `consult-jj-op-restore' confirms an unconfirmed operation.
-The value `prompt' requests confirmation that the entire repository state,
-including remote-tracking state, will be restored.  Nil performs the operation
-without prompting.  This option is independent of
-`consult-jj-op-revert-confirm'."
-  :type '(choice (const :tag "Prompt" prompt)
-                 (const :tag "Do not prompt" nil))
+(defcustom consult-jj-op-restore-confirm t
+  "Whether to ask for confirmation before restoring the entire repository state."
+  :type 'boolean
   :group 'consult-jj)
 
 (defcustom consult-jj-undo-prefix-arg-confirm t

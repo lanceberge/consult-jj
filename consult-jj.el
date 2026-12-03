@@ -47,6 +47,11 @@ the hunk's worktree location temporarily.  The `none' style disables preview."
   :type 'string
   :group 'consult-jj)
 
+(defcustom consult-jj-commit-abandon-confirm t
+  "Whether to ask for confirmation before abandoning a commit."
+  :type 'boolean
+  :group 'consult-jj)
+
 (defcustom consult-jj-squash-immutable-policy 'prompt
   "How `consult-jj-squash' handles an immutable commit.
 The value `prompt' requests confirmation, `ignore' allows the rewrite without
@@ -351,6 +356,7 @@ the repository root."
            (consult-jj-jj--resolve-single-revision
             (consult-jj--commit-id commit) root)))
       (when (or confirmed
+                (null consult-jj-commit-abandon-confirm)
                 (y-or-n-p (format "Abandon commit %s? " commit-id)))
         (setq root (file-name-as-directory (expand-file-name root)))
         (let ((consult-jj--commit-modified-root root))
