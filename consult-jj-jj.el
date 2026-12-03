@@ -257,9 +257,12 @@ Return `immutable' when confirmation is required."
             (when ignore-immutable '("--ignore-immutable"))
             (list "abandon" revision)))))
 
-(defun consult-jj-jj--describe (revision description root)
-  "Replace REVISION's description with DESCRIPTION under ROOT."
-  (consult-jj-jj--run root "describe" "--message" description revision))
+(defun consult-jj-jj--describe (revision description root &optional ignore-immutable)
+  "Replace REVISION's description with DESCRIPTION under ROOT.
+When IGNORE-IMMUTABLE is non-nil, allow rewriting an immutable commit."
+  (apply #'consult-jj-jj--run root
+         (append (when ignore-immutable '("--ignore-immutable"))
+                 (list "describe" "--message" description revision))))
 
 (defun consult-jj-jj--duplicate
     (source root &optional destination placement)

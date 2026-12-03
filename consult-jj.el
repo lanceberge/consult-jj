@@ -396,17 +396,21 @@ the repository root."
 ;;;###autoload
 (defun consult-jj-commit-describe (&optional commit description)
   "Replace COMMIT's description with DESCRIPTION.
-COMMIT may be a structured commit candidate or revision string.  Lisp callers
-that provide COMMIT and DESCRIPTION do not prompt or invoke an editor."
+COMMIT may be a structured commit candidate or revision string.  When
+DESCRIPTION is supplied, skip the editor.  For an immutable commit, ask
+for confirmation before reading the description."
   (interactive)
   (let* ((root (consult-jj--root))
-         (default-directory root))
-    (setq commit
-          (or commit
-              (consult-jj-read-commit
-               (funcall consult-jj-log-function root 'default)
-               "Commit to describe: ")))
-    (when commit
+         (default-directory root)
+         (commit (or commit
+                     (consult-jj-read-commit
+                      (funcall consult-jj-log-function root 'default)
+                      "Commit to describe: ")))
+         (immutable (and commit
+                         (if (consult-jj-commit-p commit)
+                             (consult-jj-commit-immutable-p commit)
+                           (consult-jj-jj--revision-immutable-p commit root)))))
+    (when (and commit (or (not immutable) (consult-jj--confirm-ignore-immutable)))
       (let* ((current-description
               (consult-jj--commit-description commit root))
              (entered-description
@@ -424,7 +428,7 @@ that provide COMMIT and DESCRIPTION do not prompt or invoke an editor."
           (let ((consult-jj--commit-modified-root
                  (file-name-as-directory (expand-file-name root))))
             (consult-jj-jj--describe
-             (consult-jj--commit-id commit) final-description root)
+             (consult-jj--commit-id commit) final-description root immutable)
             (run-hooks 'consult-jj-commit-modified-hook)
             final-description))))))
 
