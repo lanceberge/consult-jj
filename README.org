@@ -31,6 +31,7 @@ Embark commands are provided as an optional extension but you won't get a lot of
 - tags :: =consult-jj-tag=
 - workspaces :: =consult-jj-workspace=
 - revisions :: =consult-jj-revision=. Revisions are the aggregation of tags, bookmarks, and commits, which you can use consult's narrowing feature to narrow to using =t=, =b=, or =c= respectively then hitting =SPC=.
+- git remotes :: =consult-jj-git-remote=
 
 Consult is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
 
@@ -153,10 +154,9 @@ Run =consult-jj-op-log=. Embark actions include
 | Keybinding | Command               |
 | RET        | =consult-jj-op-show=    |
 | R          | =consult-jj-op-restore= |
-| r          | =consult-jj-op-revert= |
+| r          | =consult-jj-op-revert=  |
 
 ** Interacting With Workspaces
-
 ** Cloning a Git Repository
 
 Run =M-x consult-jj-git-clone= to clone a Git repository with =jj git clone=. If the clipboard contains a recognized Git URL, the command offers to use it; otherwise, enter the URL when prompted. Then choose an existing parent directory for the new repository. The directory prompt starts at =consult-jj-git-clone-dir=, which defaults to =~/=.

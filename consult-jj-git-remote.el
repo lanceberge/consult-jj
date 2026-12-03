@@ -1,0 +1,233 @@
+;;; consult-jj-git-remote.el --- Select Git remotes with Consult -*- lexical-binding: t; -*-
+
+;; Package-Requires: ((emacs "28.1") (consult "2.0"))
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'consult)
+(require 'seq)
+(require 'url-parse)
+(require 'url-util)
+(require 'consult-jj-jj)
+(require 'consult-jj-log)
+(require 'consult-jj-session)
+
+(autoload 'consult-jj-bookmark "consult-jj" nil t)
+
+(cl-defstruct (consult-jj-git-remote
+               (:constructor consult-jj-git-remote-create)
+               (:copier nil))
+  name fetch-url push-url bookmarks)
+
+(defcustom consult-jj-git-remote-function #'consult-jj-collect-git-remotes
+  "" :type 'function :group 'consult-jj)
+
+(defcustom consult-jj-git-remote-select-command #'consult-jj-bookmark
+  "" :type 'function :group 'consult-jj)
+
+(defcustom consult-jj-git-remote-preview-style 'bookmarks
+  "" :type '(choice (const bookmarks) (const none)) :group 'consult-jj)
+
+(defcustom consult-jj-git-remote-modified-hook nil
+  "" :type 'hook :group 'consult-jj)
+
+(defvar consult-jj-git-remote-minibuffer-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-a") #'consult-jj-git-remote-add)
+    map))
+
+;;;###autoload
+(defun consult-jj-git-remote ()
+  (interactive)
+  (when-let* ((remote (consult-jj-read-git-remote)))
+    (consult-jj-git-remote-select remote)))
+
+;;;###autoload
+(defun consult-jj-git-remote-select (remote)
+  (interactive (list (consult-jj-read-git-remote)))
+  (let ((enable-recursive-minibuffers t))
+    (funcall consult-jj-git-remote-select-command remote)))
+
+;;;###autoload
+(defun consult-jj-git-remote-add (name url &optional push-url)
+  (interactive
+   (let ((enable-recursive-minibuffers t))
+     (list (read-string "New remote name: ")
+           (read-string "Fetch URL or path: ")
+           (when current-prefix-arg (read-string "Push URL or path: ")))))
+  (apply #'consult-jj-git-remote--modify "add"
+         (append (when push-url (list (concat "--push-url=" push-url)))
+                 (list "--" name url))))
+
+;;;###autoload
+(defun consult-jj-git-remote-rename (remote &optional new-name)
+  (interactive (list (consult-jj-read-git-remote "Rename remote: ")))
+  (let ((name (consult-jj-git-remote-name remote))
+        (enable-recursive-minibuffers t))
+    (consult-jj-git-remote--modify
+     "rename" "--" name
+     (or new-name (read-string (format "Rename %s to: " name) name)))))
+
+;;;###autoload
+(defun consult-jj-git-remote-set-url (remote &optional endpoint url)
+  (interactive (list (consult-jj-read-git-remote "Set URL for remote: ")))
+  (let* ((enable-recursive-minibuffers t)
+         (name (consult-jj-git-remote-name remote))
+         (endpoint (or endpoint
+                       (intern (completing-read
+                                (format "Endpoint for %s: " name)
+                                '("fetch" "push") nil t nil nil "fetch"))))
+         (current (pcase-exhaustive endpoint
+                    ('fetch (consult-jj-git-remote-fetch-url remote))
+                    ('push (consult-jj-git-remote--effective-push-url remote)))))
+    (consult-jj-git-remote--modify
+     "set-url" (concat "--" (symbol-name endpoint) "="
+                       (or url (read-string (format "%s %s URL: " name endpoint) current)))
+     "--" name)))
+
+;;;###autoload
+(defun consult-jj-git-remote-remove (remote &optional confirmed)
+  (interactive (list (consult-jj-read-git-remote "Remove remote: ")))
+  (let ((name (consult-jj-git-remote-name remote))
+        (enable-recursive-minibuffers t))
+    (when (or confirmed
+              (yes-or-no-p
+               (format "Remove %s and forget its remote bookmarks? " name)))
+      (consult-jj-git-remote--modify "remove" "--" name))))
+
+;;;###autoload
+(defun consult-jj-git-remote-copy-url (remote &optional push)
+  (interactive (list (consult-jj-read-git-remote "Copy URL of remote: ")
+                     current-prefix-arg))
+  (kill-new (if push (consult-jj-git-remote--effective-push-url remote)
+              (consult-jj-git-remote-fetch-url remote)))
+  (message "Copied %s URL for %s" (if push "push" "fetch")
+           (consult-jj-git-remote-name remote)))
+
+;;;###autoload
+(defun consult-jj-git-remote-open (remote)
+  (interactive (list (consult-jj-read-git-remote "Open remote: ")))
+  (let* ((root (consult-jj--root))
+         (url (consult-jj-git-remote-fetch-url remote))
+         (path (consult-jj-git-remote--local-path url root)))
+    (if path
+        (if (file-directory-p path) (dired path)
+          (user-error "Remote directory is unavailable: %s" path))
+      (let* ((name (consult-jj-git-remote-name remote))
+             (web-url (string-trim
+                       (consult-jj-jj--run
+                        root "--ignore-working-copy" "log" "--no-graph"
+                        "-r" "root()" "-T"
+                        (format "git_web_url(%s)" (json-encode-string name))))))
+        (if (string-match-p "\\`https?://" web-url) (browse-url web-url)
+          (user-error "No web URL available for %s" name))))))
+
+(defun consult-jj-read-git-remote (&optional prompt)
+  (let* ((default-directory (consult-jj--root))
+         (remotes (funcall consult-jj-git-remote-function default-directory)))
+    (consult--read
+     (consult-jj--live-candidate-collection
+      (consult-jj-git-remote--candidates remotes default-directory)
+      default-directory 'git-remote nil
+      #'consult-jj-git-remote--collect-session
+      #'consult-jj-git-remote--candidates)
+     :prompt (or prompt (if remotes "Git remote: "
+                          (substitute-command-keys
+                           "Git remote (\\<consult-jj-git-remote-minibuffer-map>\\[consult-jj-git-remote-add] to add): ")))
+     :category 'consult-jj-git-remote
+     :require-match t :sort nil
+     :keymap consult-jj-git-remote-minibuffer-map
+     :lookup (apply-partially #'consult--lookup-prop 'consult-jj-git-remote)
+     :state (pcase-exhaustive consult-jj-git-remote-preview-style
+              ('bookmarks (consult-jj-git-remote--preview-state))
+              ('none nil))
+     :async-wrap #'consult-jj--async-wrap
+     :history '(:input consult--line-history))))
+
+(defun consult-jj-collect-git-remotes (root)
+  (let* ((consult-jj-jj--global-flags
+          (cons "--ignore-working-copy" consult-jj-jj--global-flags))
+         (lines (split-string
+                 (consult-jj-jj--run root "git" "remote" "list" "--quiet")
+                 "\n" t))
+         (bookmarks (when lines
+                      (seq-group-by #'consult-jj-bookmark-remote
+                                    (funcall consult-jj-bookmark-function root)))))
+    (mapcar
+     (lambda (line)
+       (unless (string-match
+                "\\`\\([^[:space:]]+\\) \\(.*?\\)\\(?: (push: \\(.*\\))\\)?\\'" line)
+         (user-error "Unrecognized jj git remote list entry: %s" line))
+       (let ((name (match-string 1 line)))
+         (consult-jj-git-remote-create
+          :name name :fetch-url (match-string 2 line) :push-url (match-string 3 line)
+          :bookmarks (alist-get name bookmarks nil nil #'equal))))
+     lines)))
+
+(defun consult-jj-git-remote--collect-session (root _tier _source-rev)
+  (funcall consult-jj-git-remote-function root))
+
+(defun consult-jj-git-remote--candidates (remotes _root)
+  (mapcar (lambda (remote)
+            (propertize (consult-jj-git-remote-name remote)
+                        'consult-jj-git-remote remote))
+          remotes))
+
+(defun consult-jj-git-remote--modify (&rest args)
+  (let ((root (consult-jj--root)))
+    (apply #'consult-jj-jj--run root "git" "remote" args)
+    (consult-jj-git-remote--changed root)))
+
+(defun consult-jj-git-remote--changed (root)
+  (let ((default-directory (file-name-as-directory (expand-file-name root))))
+    (consult-jj--refresh-candidate-sessions-once default-directory)
+    (run-hooks 'consult-jj-git-remote-modified-hook)))
+
+(defun consult-jj-git-remote--local-path (url root)
+  (cond
+   ((string-prefix-p "file://" url)
+    (let ((parsed (url-generic-parse-url url)))
+      (when (member (url-host parsed) '(nil "" "localhost"))
+        (url-unhex-string (url-filename parsed)))))
+   ((or (file-name-absolute-p url) (not (string-match-p "\\`[^/]+:" url)))
+    (expand-file-name url root))))
+
+(defun consult-jj-git-remote--effective-push-url (remote)
+  (or (consult-jj-git-remote-push-url remote)
+      (consult-jj-git-remote-fetch-url remote)))
+
+(defun consult-jj-git-remote--preview-state ()
+  (let ((preview (consult--buffer-preview))
+        buffer)
+    (lambda (action remote)
+      (when (and (eq action 'preview) remote)
+        (unless (buffer-live-p buffer)
+          (setq buffer (generate-new-buffer "*consult-jj-git-remote-preview*"))
+          (with-current-buffer buffer (special-mode)))
+        (with-current-buffer buffer
+          (consult-jj-git-remote--render-preview remote)))
+      (funcall preview action (and (eq action 'preview) remote buffer))
+      (when (and (memq action '(exit return)) (buffer-live-p buffer))
+        (kill-buffer buffer)))))
+
+(defun consult-jj-git-remote--render-preview (remote)
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (insert (consult-jj-git-remote-name remote)
+            "\n\nFetch: " (consult-jj-git-remote-fetch-url remote)
+            "\nPush:  " (consult-jj-git-remote--effective-push-url remote) "\n\n")
+    (if-let* ((bookmarks (consult-jj-git-remote-bookmarks remote)))
+        (dolist (bookmark bookmarks)
+          (let ((commit (consult-jj-bookmark-target-commit bookmark)))
+            (insert (consult-jj-bookmark-revision bookmark) "  "
+                    (if (consult-jj-bookmark-tracked-p bookmark) "tracked" "untracked")
+                    "  " (cond ((consult-jj-bookmark-conflicted-p bookmark) "(conflicted)")
+                               (commit (consult-jj-log--description commit))
+                               (t "(no target)"))
+                    "\n")))
+      (insert "No bookmarks known locally\n"))
+    (goto-char (point-min))))
+
+(provide 'consult-jj-git-remote)
+;;; consult-jj-git-remote.el ends here

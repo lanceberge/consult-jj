@@ -88,6 +88,18 @@
     map)
   "Embark action map for consult-jj tag candidates.")
 
+(defvar consult-jj-git-remote-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'consult-jj-git-remote-select)
+    (define-key map (kbd "f") #'consult-jj-git-fetch)
+    (define-key map (kbd "p") #'consult-jj-git-push)
+    (define-key map (kbd "o") #'consult-jj-git-remote-open)
+    (define-key map (kbd "w") #'consult-jj-git-remote-copy-url)
+    (define-key map (kbd "u") #'consult-jj-git-remote-set-url)
+    (define-key map (kbd "r") #'consult-jj-git-remote-rename)
+    (define-key map (kbd "D") #'consult-jj-git-remote-remove)
+    map))
+
 (define-key consult-jj-commit-map (kbd "e") #'consult-jj-edit)
 (define-key consult-jj-bookmark-map (kbd "e") #'consult-jj-edit)
 (define-key consult-jj-tag-map (kbd "e") #'consult-jj-edit)
@@ -133,6 +145,7 @@
     (define-key map (kbd "r") #'consult-jj-revision)
     (define-key map (kbd "l") #'consult-jj-log)
     (define-key map (kbd "b") #'consult-jj-bookmark)
+    (define-key map (kbd "g") #'consult-jj-git-remote)
     (define-key map (kbd "o") #'consult-jj-op-log)
     (define-key map (kbd "w") #'consult-jj-workspace-list)
     map)
@@ -162,6 +175,7 @@
      consult-jj-file-history-entry-map embark-general-map)
     (consult-jj-bookmark consult-jj-bookmark-map embark-general-map)
     (consult-jj-tag consult-jj-tag-map embark-general-map)
+    (consult-jj-git-remote consult-jj-git-remote-map embark-general-map)
     (consult-jj-diff-file consult-jj-diff-file-map embark-general-map)
     (consult-jj-diff-hunk consult-jj-diff-hunk-map embark-general-map)
     (consult-jj-operation consult-jj-operation-map embark-general-map)
@@ -186,6 +200,13 @@
     consult-jj-bookmark-move
     consult-jj-bookmark-advance
     consult-jj-bookmark-set
+    consult-jj-git-fetch
+    consult-jj-git-remote-select
+    consult-jj-git-remote-open
+    consult-jj-git-remote-copy-url
+    consult-jj-git-remote-set-url
+    consult-jj-git-remote-rename
+    consult-jj-git-remote-remove
     consult-jj-git-push
     consult-jj-new-dwim
     consult-jj-new
@@ -200,6 +221,7 @@
     (consult-jj-commit . consult-jj-default-log-visit)
     (consult-jj-file-history-entry . consult-jj-embark--file-history-visit)
     (consult-jj-bookmark . consult-jj-new-onto)
+    (consult-jj-git-remote . consult-jj-git-remote-select)
     (consult-jj-diff-file . consult-jj-diff-show)
     (consult-jj-diff-hunk . consult-jj-diff-show)
     (consult-jj-operation . consult-jj-op-show)
@@ -233,7 +255,14 @@
     (consult-jj-bookmark-move . consult-jj-embark--bookmark-move-source)
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-set . consult-jj-embark--bookmark-set-target)
-    (consult-jj-git-push . consult-jj-embark--single-commit-target)
+    (consult-jj-git-push . consult-jj-embark--push-target)
+    (consult-jj-git-fetch . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-select . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-open . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-copy-url . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-set-url . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-rename . consult-jj-embark--remote-targets)
+    (consult-jj-git-remote-remove . consult-jj-embark--remote-targets)
     (consult-jj-edit . consult-jj-embark--revision-target)
     (consult-jj-commit-squash . consult-jj-embark--commit-targets)
     (consult-jj-commit-diff . consult-jj-embark--commit-target)
@@ -507,6 +536,30 @@ repository root crosses the Embark seam."
             :action
             (lambda (_targets)
               (funcall action (if (cdr commits) commits (car commits))))))))
+
+(cl-defun consult-jj-embark--push-target
+    (&rest args &key candidates target &allow-other-keys)
+  (if (get-text-property 0 'consult-jj-git-remote (or (car candidates) target))
+      (apply #'consult-jj-embark--remote-targets args)
+    (apply #'consult-jj-embark--single-commit-target args)))
+
+(cl-defun consult-jj-embark--remote-targets
+    (&rest args &key run action candidates target &allow-other-keys)
+  (let ((remotes
+         (mapcar (lambda (candidate)
+                   (or (get-text-property 0 'consult-jj-git-remote candidate)
+                       (user-error "consult-jj: Select a Git remote")))
+                 (or candidates (list target)))))
+    (cond
+     ((eq action #'consult-jj-git-fetch)
+      (apply run (plist-put args :candidates remotes)))
+     ((cdr remotes)
+      (user-error "consult-jj: Select one Git remote for this action"))
+     ((eq action #'consult-jj-git-remote-copy-url)
+      (apply run (plist-put args :action
+                            (lambda (_targets)
+                              (funcall action (car remotes) current-prefix-arg)))))
+     (t (apply run (plist-put args :candidates (car remotes)))))))
 
 (cl-defun consult-jj-embark--single-commit-target
     (&rest args &key run action candidates target &allow-other-keys)

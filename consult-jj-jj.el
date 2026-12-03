@@ -1004,7 +1004,8 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :target-commit
      (and normal-target
           (consult-jj-jj--commit-from-record normal-target))
-     :conflicted-p (alist-get 'conflicted serialized))))
+     :conflicted-p (alist-get 'conflicted serialized)
+     :tracked-p (and (assq 'tracking_target record) t))))
 
 (defun consult-jj-jj--run (root &rest args)
   "Run jj with ARGS in ROOT and return stdout as a string."

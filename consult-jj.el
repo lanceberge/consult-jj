@@ -88,13 +88,6 @@ confirmation, and `refuse' cancels it without confirmation."
                  (const :tag "Refuse" refuse))
   :group 'consult-jj)
 
-(defcustom consult-jj-bookmark-function #'consult-jj-collect-bookmarks
-  "Function used by `consult-jj-bookmark' to collect bookmark candidates.
-The function receives the repository root and must return a list of
-`consult-jj-bookmark' objects."
-  :type 'function
-  :group 'consult-jj)
-
 (defcustom consult-jj-description-function nil
   "Function used to transform a commit description before a mutation.
 The function receives the entered or supplied description.  When this option
@@ -149,15 +142,20 @@ integration extensions can use it to clear package-specific selection state."
 (require 'consult-jj-workspace)
 
 ;;;###autoload
-(defun consult-jj-bookmark ()
+(defun consult-jj-bookmark (&optional remote)
   "Select a Jujutsu bookmark and create a new child commit there."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
-         (bookmarks (funcall consult-jj-bookmark-function root)))
+         (name (and remote (consult-jj-git-remote-name remote)))
+         (bookmarks (if remote (consult-jj-git-remote-bookmarks remote)
+                      (funcall consult-jj-bookmark-function root))))
     (if (null bookmarks)
-        (message "No Jujutsu bookmarks found.")
-      (when-let* ((selected (consult-jj--read-bookmark bookmarks nil root)))
+        (if name (message "No bookmarks known locally for %s" name)
+          (message "No Jujutsu bookmarks found."))
+      (when-let* ((selected (consult-jj--read-bookmark
+                             bookmarks (and name (format "Bookmarks on %s: " name))
+                             root nil name)))
         (consult-jj-new-onto (list selected) nil nil root))))
   nil)
 
@@ -246,7 +244,7 @@ bookmark offered as the default candidate."
   (consult-jj--read-bookmark bookmarks prompt nil default))
 
 (defun consult-jj--read-bookmark
-    (bookmarks prompt &optional live-root default)
+    (bookmarks prompt &optional live-root default remote)
   "Read one of BOOKMARKS using PROMPT, or return nil.
 When LIVE-ROOT is non-nil, register a refreshable bookmark session there.
 DEFAULT, when non-nil, is the bookmark offered as the default candidate."
@@ -266,7 +264,14 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
            (consult-jj--live-candidate-collection
             candidates live-root 'bookmark nil
             #'consult-jj--collect-session-bookmarks
-            #'consult-jj--present-session-bookmarks)
+            (if remote
+                (lambda (fresh root)
+                  (consult-jj--present-session-bookmarks
+                   (seq-filter (lambda (bookmark)
+                                 (equal remote (consult-jj-bookmark-remote bookmark)))
+                               fresh)
+                   root))
+              #'consult-jj--present-session-bookmarks))
          candidates)
        :prompt (or prompt "Jujutsu bookmarks: ")
        :category 'consult-jj-bookmark

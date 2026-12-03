@@ -14,6 +14,7 @@
 (require 'subr-x)
 (require 'consult-jj-core)
 (require 'consult-jj-jj)
+(require 'consult-jj-git-remote)
 
 (autoload 'consult-jj-bookmark-set "consult-jj" nil t)
 (autoload 'consult-jj-commit-describe "consult-jj" nil t)
@@ -56,22 +57,31 @@ then prompt for an existing parent directory."
       (call-interactively consult-jj-git-clone-command))))
 
 ;;;###autoload
-(defun consult-jj-git-fetch ()
+(defun consult-jj-git-fetch (&optional remotes)
   "Fetch Git remotes for the current Jujutsu repository."
   (interactive)
-  (consult-jj-jj--run (consult-jj--root) "git" "fetch")
+  (let ((root (consult-jj--root)))
+    (apply #'consult-jj-jj--run root "git" "fetch"
+           (cl-loop for remote in (ensure-list remotes)
+                    for name = (consult-jj-git-remote-name remote)
+                    append (list "--remote" (concat "exact:" (json-encode-string name)))))
+    (consult-jj-git-remote--changed root))
   (message "Fetched from remote"))
 
 ;;;###autoload
-(defun consult-jj-git-push (&optional commit)
+(defun consult-jj-git-push (&optional target)
   "Push a local bookmark on COMMIT, or push defaults when COMMIT is nil.
 When COMMIT has no local bookmark, offer to set one before pushing."
   (interactive)
   (let* ((root (consult-jj--root))
-         (bookmark (and commit (consult-jj-git--push-bookmark commit root))))
-    (when (or bookmark (null commit))
+         (remote (and (consult-jj-git-remote-p target) target))
+         (bookmark (and target (not remote)
+                        (consult-jj-git--push-bookmark target root))))
+    (when (or remote bookmark (null target))
       (apply #'consult-jj-jj--run root "git" "push"
-             (when bookmark (list "-b" bookmark)))
+             (cond (remote (list (concat "--remote=" (consult-jj-git-remote-name remote))))
+                   (bookmark (list "-b" bookmark))))
+      (consult-jj-git-remote--changed root)
       (message "Pushed to remote"))))
 
 (defun consult-jj-git--push-bookmark (commit root)

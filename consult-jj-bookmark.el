@@ -27,7 +27,15 @@ when one exists.  CONFLICTED-P is non-nil when TARGET is conflicted."
   revision
   target
   target-commit
-  conflicted-p)
+  conflicted-p
+  tracked-p)
+
+(defcustom consult-jj-bookmark-function #'consult-jj-collect-bookmarks
+  "Function used by `consult-jj-bookmark' to collect bookmark candidates.
+The function receives the repository root and must return a list of
+`consult-jj-bookmark' objects."
+  :type 'function
+  :group 'consult-jj)
 
 (provide 'consult-jj-bookmark)
 ;;; consult-jj-bookmark.el ends here

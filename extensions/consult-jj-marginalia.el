@@ -66,6 +66,12 @@ completion candidate.  It returns one styled string, or nil to omit the field."
   :type '(repeat function)
   :group 'consult-jj)
 
+(defcustom consult-jj-marginalia-remote-annotations
+  '(consult-jj-marginalia-remote-fetch-url consult-jj-marginalia-remote-push-url)
+  "" :type '(repeat function) :group 'consult-jj)
+
+(defvar consult-jj-marginalia--remote-annotations nil)
+
 (defvar consult-jj-marginalia--saved-entries nil
   "Marginalia annotator registry saved before enabling the integration.")
 
@@ -292,11 +298,21 @@ CANDIDATE is the original completion display string."
                  (:unresolvable "root unavailable"))))
     (propertize label 'face 'marginalia-modified)))
 
+(defun consult-jj-marginalia-remote-fetch-url (remote _candidate)
+  (propertize (consult-jj-git-remote-fetch-url remote) 'face 'marginalia-file-name))
+
+(defun consult-jj-marginalia-remote-push-url (remote _candidate)
+  (when-let* ((url (consult-jj-git-remote-push-url remote))
+              ((not (equal url (consult-jj-git-remote-fetch-url remote)))))
+    (propertize (concat "push → " url) 'face 'marginalia-file-name)))
+
 (defun consult-jj-marginalia--enable ()
   "Install Marginalia annotators for consult-jj candidate categories."
   (setq consult-jj-marginalia--saved-entries
         marginalia-annotators
         consult-jj-marginalia--installed-p t
+        consult-jj-marginalia--remote-annotations
+        (copy-sequence consult-jj-marginalia-remote-annotations)
         consult-jj-marginalia--file-annotations
         (copy-sequence consult-jj-marginalia-file-annotations)
         consult-jj-marginalia--hunk-annotations
@@ -329,6 +345,10 @@ CANDIDATE is the original completion display string."
          #'consult-jj-marginalia--annotate-tag))
   (setq marginalia-annotators
         (consult-jj-marginalia--replace-annotator
+         'consult-jj-git-remote
+         #'consult-jj-marginalia--annotate-remote))
+  (setq marginalia-annotators
+        (consult-jj-marginalia--replace-annotator
          'consult-jj-workspace
          #'consult-jj-marginalia--annotate-workspace)))
 
@@ -339,6 +359,7 @@ CANDIDATE is the original completion display string."
           consult-jj-marginalia--saved-entries))
   (setq consult-jj-marginalia--saved-entries nil
         consult-jj-marginalia--installed-p nil
+        consult-jj-marginalia--remote-annotations nil
         consult-jj-marginalia--file-annotations nil
         consult-jj-marginalia--hunk-annotations nil
         consult-jj-marginalia--commit-annotations nil
@@ -387,6 +408,11 @@ CANDIDATE is the original completion display string."
          (consult-jj-marginalia--tag-field
           tag candidate function))
        consult-jj-marginalia--tag-annotations)))))
+
+(defun consult-jj-marginalia--annotate-remote (candidate)
+  (consult-jj-marginalia--annotation
+   (get-text-property 0 'consult-jj-git-remote candidate)
+   candidate consult-jj-marginalia--remote-annotations))
 
 (defun consult-jj-marginalia--annotate-workspace (candidate)
   "Annotate workspace CANDIDATE using the captured field functions."
