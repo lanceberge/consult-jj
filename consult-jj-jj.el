@@ -197,7 +197,7 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
 (defun consult-jj-jj--bookmark-set (name revision root)
   "Set local bookmark NAME at REVISION under ROOT."
   (consult-jj-jj--run root "bookmark" "set" name
-                      "--revision" revision))
+                      "--revision" revision "--allow-backwards"))
 
 (defun consult-jj-jj--bookmark-move (name revision root)
   "Move local bookmark NAME to REVISION under ROOT."
