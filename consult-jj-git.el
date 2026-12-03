@@ -15,7 +15,8 @@
 (require 'consult-jj-core)
 (require 'consult-jj-jj)
 
-(declare-function consult-jj-bookmark-set "consult-jj" (&optional target name))
+(autoload 'consult-jj-bookmark-set "consult-jj" nil t)
+(autoload 'consult-jj-commit-describe "consult-jj" nil t)
 
 (defcustom consult-jj-git-clone-dir "~/"
   "Initial parent directory offered by `consult-jj-git-clone'."
@@ -66,14 +67,26 @@ then prompt for an existing parent directory."
   "Push a local bookmark on COMMIT, or push defaults when COMMIT is nil.
 When COMMIT has no local bookmark, offer to set one before pushing."
   (interactive)
-  (let ((bookmark (or (car (and commit (consult-jj-commit-bookmarks commit)))
-                      (and commit (consult-jj-bookmark-set commit)))))
-    (if bookmark
-        (consult-jj-jj--run (consult-jj--root) "git" "push" "-b" bookmark)
-      (unless commit
-        (consult-jj-jj--run (consult-jj--root) "git" "push")))
+  (let* ((root (consult-jj--root))
+         (bookmark (and commit (consult-jj-git--push-bookmark commit root))))
     (when (or bookmark (null commit))
+      (apply #'consult-jj-jj--run root "git" "push"
+             (when bookmark (list "-b" bookmark)))
       (message "Pushed to remote"))))
+
+(defun consult-jj-git--push-bookmark (commit root)
+  (let ((enable-recursive-minibuffers t)
+        (bookmark (car (consult-jj-commit-bookmarks commit))))
+    (if (string-blank-p (or (consult-jj-commit-description commit) ""))
+        (when-let* ((description (consult-jj-commit-describe commit))
+                    ((not (string-blank-p description))))
+          (or bookmark
+              (let* ((id (consult-jj--commit-id commit))
+                     (change-id (or (consult-jj-commit-change-id commit)
+                                    (consult-jj-jj--revision-change-id id root))))
+                (consult-jj-bookmark-set
+                 (consult-jj-jj--rewritten-commit-id id change-id root)))))
+      (or bookmark (consult-jj-bookmark-set commit)))))
 
 (defun consult-jj-git--read-clone-url ()
   "Read the Git repository URL for `consult-jj-git-clone'."

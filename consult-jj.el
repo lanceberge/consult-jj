@@ -420,8 +420,8 @@ that provide COMMIT and DESCRIPTION do not prompt or invoke an editor."
                  (file-name-as-directory (expand-file-name root))))
             (consult-jj-jj--describe
              (consult-jj--commit-id commit) final-description root)
-            (run-hooks 'consult-jj-commit-modified-hook))))))
-  nil)
+            (run-hooks 'consult-jj-commit-modified-hook)
+            final-description))))))
 
 (defun consult-jj--read-description (initial)
   "Read a commit description initialized with INITIAL, or return nil."
