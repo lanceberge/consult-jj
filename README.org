@@ -139,7 +139,7 @@ The main commands are =consult-jj-git-push=, =consult-jj-bookmark-advance=, and 
 
 Unlike =jj= itself, =consult-jj= doesn't make any distinction between commands like =bookmark set= vs. =create= vs. =move=. =consult-jj-bookmark-set= provides the same functionality as all of those since the minibuffer menu lets you either select an existing bookmark that's present in the minibuffer, or input a new bookmark.
 
-The simplest way to push a commit is to call =consult-jj-modified-files=, scroll to the commit you want to push, then call =embark-act=. If the commit has a bookmark, it will push that bookmark. If the commit doesn't have a bookmark, it will prompt with =consult-jj-boomkark-set= then push that bookmark.
+The simplest way to push a commit is to call =consult-jj-modified-files=, scroll to the commit you want to push, then call =embark-act= then hit =p= to push that commit. If the commit has a bookmark, it will push that bookmark. If the commit doesn't have a bookmark, it will prompt with =consult-jj-boomkark-set= then push that bookmark. This will also prompt you to describe the commit if it isn't described.
 
 ** Viewing the Evolution of a Commit (i.e. git-timemachine)
 
@@ -156,7 +156,7 @@ Run =consult-jj-op-log=. Embark actions include
 | R          | =consult-jj-op-restore= |
 | r          | =consult-jj-op-revert=  |
 
-** Interacting With Workspaces
+** TODO document Interacting With Workspaces
 ** Cloning a Git Repository
 
 Run =M-x consult-jj-git-clone= to clone a Git repository with =jj git clone=. If the clipboard contains a recognized Git URL, the command offers to use it; otherwise, enter the URL when prompted. Then choose an existing parent directory for the new repository. The directory prompt starts at =consult-jj-git-clone-dir=, which defaults to =~/=.
@@ -165,7 +165,7 @@ After a successful clone, the command runs =consult-jj-git-clone-command= from t
 
 ** Narrowing
 
-Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-grouping][Consult Narrowing]]
+Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-grouping][Consult Narrowing]]. In the minibuffer menus, press the narrow key followed by SPC
 
 *** =consult-jj-revision=
 
@@ -180,6 +180,9 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 | Key | Narrow to              |
 |-----+------------------------|
 | b   | Commits with bookmarks |
+| c   | Conflicted commits     |
+| d   | Divergent commits      |
+| t   | Tagged commits         |
 
 * Limitations
 

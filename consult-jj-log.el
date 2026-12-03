@@ -305,8 +305,9 @@ REVSET is the active tier retained by a live session."
                 :require-match t
                 :sort nil
                 :narrow (and live-root
-                             '(:keys ((?b . "Bookmarked"))
-                               :predicate consult-jj-log--bookmarked-p))
+                             '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
+                                      (?d . "Divergent") (?t . "Tagged"))
+                               :predicate consult-jj-log--narrow-p))
                 :lookup #'consult-jj--lookup-commit
                 :default default-candidate
                 :history '(:input consult--line-history)
@@ -317,11 +318,15 @@ REVSET is the active tier retained by a live session."
               (funcall read))
           (funcall read))))))
 
-(defun consult-jj-log--bookmarked-p (candidate)
-  "Return non-nil if CANDIDATE's commit has a local or remote bookmark."
+(defun consult-jj-log--narrow-p (candidate)
+  "Return non-nil if CANDIDATE matches the active narrowing key."
   (let ((commit (get-text-property 0 'consult-jj-commit candidate)))
-    (or (consult-jj-commit-bookmarks commit)
-        (consult-jj-commit-remote-bookmarks commit))))
+    (pcase consult--narrow
+      (?b (or (consult-jj-commit-bookmarks commit)
+              (consult-jj-commit-remote-bookmarks commit)))
+      (?c (consult-jj-commit-conflicted-p commit))
+      (?d (consult-jj-commit-divergent-p commit))
+      (?t (consult-jj-commit-tags commit)))))
 
 (defun consult-jj--commit-candidate (commit index)
   "Build a completion candidate for COMMIT disambiguated by INDEX."
