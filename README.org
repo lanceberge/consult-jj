@@ -163,6 +163,24 @@ Run =M-x consult-jj-git-clone= to clone a Git repository with =jj git clone=. If
 
 After a successful clone, the command runs =consult-jj-git-clone-command= from the new repository. This defaults to =project-find-file=; set it to =nil= to skip the follow-up command.
 
+** Narrowing
+
+Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-grouping][Consult Narrowing]]
+
+*** =consult-jj-revision=
+
+| Key | Narrow to |
+|-----+-----------|
+| b   | Bookmarks |
+| c   | Commits   |
+| t   | Tags      |
+
+*** =consult-jj-log=
+
+| Key | Narrow to              |
+|-----+------------------------|
+| b   | Commits with bookmarks |
+
 * Limitations
 
 - Line-based hunk operations are not yet supported. The workflow I have in mind for this would be to =embark-export=
