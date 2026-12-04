@@ -830,9 +830,10 @@ multiple Commits."
   (apply operation 'onto arguments))
 
 ;;;###autoload
-(defun consult-jj-modified-files-in-commit (&optional commit)
+(defun consult-jj-modified-files-in-commit (&optional commit initial-narrow)
   "Pick a modified file introduced by structured source COMMIT.
-When COMMIT is nil, read one through the shared structured commit reader."
+When COMMIT is nil, read one through the shared structured commit reader.
+INITIAL-NARROW is the Consult narrow key to activate when the picker opens."
   (interactive)
   (let ((root (consult-jj--root)))
     (let ((default-directory root))
@@ -843,20 +844,29 @@ When COMMIT is nil, read one through the shared structured commit reader."
                  "Source commit: "))))
     (when commit
       (consult-jj--browse-modified-files
-       root (consult-jj--commit-id commit)))))
+       root (consult-jj--commit-id commit) initial-narrow))))
 
 ;;;###autoload
-(defun consult-jj-modified-files ()
+(defun consult-jj-modified-files (&optional initial-narrow)
   "Pick a modified file in the current project with Consult preview.
+Type c SPC to show only conflicted files.  INITIAL-NARROW specifies a
+Consult narrow key to activate when the picker opens.
 Files come from the Jujutsu working-copy commit `@'.  With a universal prefix,
 prompt for a source commit and browse the files introduced by that commit."
   (interactive)
   (if (equal current-prefix-arg '(4))
-      (consult-jj-modified-files-in-commit)
-    (consult-jj--browse-modified-files (consult-jj--root) "@")))
+      (consult-jj-modified-files-in-commit nil initial-narrow)
+    (consult-jj--browse-modified-files (consult-jj--root) "@" initial-narrow)))
 
-(defun consult-jj--browse-modified-files (root source-rev)
-  "Browse files modified by SOURCE-REV under ROOT."
+;;;###autoload
+(defun consult-jj-conflicted-files ()
+  "Open `consult-jj-modified-files' narrowed to conflicted files.
+With a universal prefix, prompt for a source commit."
+  (interactive)
+  (consult-jj-modified-files ?c))
+
+(defun consult-jj--browse-modified-files (root source-rev &optional initial-narrow)
+  "Browse files modified by SOURCE-REV under ROOT with INITIAL-NARROW active."
   (let* ((root (file-name-as-directory root))
          (default-directory root)
          (files
@@ -887,9 +897,13 @@ prompt for a source commit and browse the files introduced by that commit."
                          #'consult-jj--present-session-files
                          source-rev)
                         :prompt "Modified files: "
+                        :async-wrap #'consult-jj--async-wrap
                         :category 'consult-jj-modified-file
                         :require-match t
                         :sort nil
+                        :narrow '(:keys ((?c . "Conflicted"))
+                                  :predicate consult-jj--conflicted-file-candidate-p)
+                        :initial-narrow initial-narrow
                         :lookup #'consult-jj--lookup-modified-file
                         :state
                         (consult-jj--modified-file-preview-state
@@ -1669,6 +1683,11 @@ The result is either `file' or `hunk'."
   "Return the structured modified file for SELECTED in CANDIDATES."
   (when-let* ((candidate (car (member selected candidates))))
     (get-text-property 0 'consult-jj-modified-file candidate)))
+
+(defun consult-jj--conflicted-file-candidate-p (candidate)
+  "Return non-nil when CANDIDATE represents a conflicted file."
+  (consult-jj-modified-file-conflicted-p
+   (get-text-property 0 'consult-jj-modified-file candidate)))
 
 (defun consult-jj--present-session-files (files root)
   "Present structured FILES under ROOT as modified-file candidates."

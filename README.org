@@ -195,6 +195,12 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 | d   | Divergent commits      |
 | t   | Tagged commits         |
 
+*** =consult-jj-modified-files=
+
+| Key | Narrow to        |
+|-----+------------------|
+| c   | Conflicted files |
+
 * Common Issues
 ** Operating on elided revisions
 

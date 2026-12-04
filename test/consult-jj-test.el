@@ -4,6 +4,36 @@
 (require 'ert-x)
 (require 'consult-jj)
 
+(ert-deftest consult-jj-modified-files-narrows-to-conflicts ()
+  (let ((files (list (consult-jj-modified-file-create :after-path "one")
+                     (consult-jj-modified-file-create :after-path "two"
+                                                      :conflicted-p t)))
+        (consult-async-split-style 'perl)
+        (consult-jj-modified-files-preview-style 'none))
+    (cl-letf (((symbol-function 'consult-jj--root) (lambda () default-directory))
+              ((symbol-function 'consult-jj-collect-modified-files)
+               (lambda (_root) files)))
+      (cl-flet ((prompt-state-after (keys &optional command)
+                  (catch 'state
+                    (minibuffer-with-setup-hook
+                        (lambda ()
+                          (add-hook
+                           'pre-command-hook
+                           (lambda ()
+                             (when (eq this-command 'move-end-of-line)
+                               (throw 'state
+                                      (list (minibuffer-contents-no-properties)
+                                            (all-completions "" minibuffer-completion-table
+                                                             minibuffer-completion-predicate)))))
+                           nil t))
+                      (ert-simulate-keys (kbd keys)
+                        (funcall (or command #'consult-jj-modified-files)))))))
+        (should (equal (prompt-state-after "C-e") '("" ("one" "two"))))
+        (should (equal (prompt-state-after "c SPC C-e") '("" ("two"))))
+        (should (equal (prompt-state-after "c SPC DEL C-e") '("" ("one" "two"))))
+        (should (equal (prompt-state-after "C-e" #'consult-jj-conflicted-files)
+                       '("" ("two"))))))))
+
 (ert-deftest consult-jj-commit-squash-reuses-destination-after-rewrite ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
