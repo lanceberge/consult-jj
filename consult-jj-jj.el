@@ -76,8 +76,9 @@ These references have the special remote name `git' and are displayed with an
    ".author().email()).escape_json(),"
    "\",\\\"timestamp\\\":\", " commit
    ".author().timestamp().format(\"%+\").escape_json(),"
-   "\",\\\"bookmarks\\\":\", stringify(" commit
-   ".local_bookmarks().map(|r| r.name()).join(\"\\0\")).escape_json(),"
+   "\",\\\"bookmarks\\\":\", json(" commit ".local_bookmarks().map(|r| r.name())),"
+   "\",\\\"remote_refs\\\":\", json(" commit
+   ".remote_bookmarks().filter(|r| r.remote() != \"git\")),"
    "\",\\\"remote_bookmarks\\\":\", stringify(" commit
    ".bookmarks().filter(|r| r.remote()).map("
    "|r| r.name() ++ \"@\" ++ r.remote()).join(\"\\0\")).escape_json(),"
@@ -188,11 +189,12 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
                    "--quiet"
                    "--template" consult-jj-jj--bookmark-template)
                   "\n" t))))
-    (if consult-jj-show-git-bookmarks
-        bookmarks
-      (cl-remove "git" bookmarks
-                 :key #'consult-jj-bookmark-remote
-                 :test #'equal))))
+    (consult-jj-bookmark--associate-remotes
+     (if consult-jj-show-git-bookmarks
+         bookmarks
+       (cl-remove "git" bookmarks
+                  :key #'consult-jj-bookmark-remote
+                  :test #'equal)))))
 
 (defun consult-jj-jj--bookmark-set (name revision root)
   "Set local bookmark NAME at REVISION under ROOT."
@@ -207,6 +209,10 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
 (defun consult-jj-jj--bookmark-track (remote-bookmark root)
   "Track exact REMOTE-BOOKMARK under ROOT."
   (consult-jj-jj--run root "bookmark" "track" remote-bookmark))
+
+(defun consult-jj-jj--exact-pattern (name)
+  "Return a Jujutsu string pattern matching only NAME."
+  (concat "exact:" (json-encode-string name)))
 
 (defun consult-jj-jj--bookmark-advance (names root)
   "Advance exact local bookmark NAMES under ROOT.
@@ -973,7 +979,10 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :timestamp (or (alist-get 'timestamp record)
                     (alist-get 'timestamp author))
      :bookmarks
-     (split-string (or (alist-get 'bookmarks record) "") "\0" t)
+     (let ((names (alist-get 'bookmarks record)))
+       (if (stringp names) (split-string names "\0" t) names))
+     :remote-refs
+     (mapcar #'consult-jj-jj--bookmark-from-record (alist-get 'remote_refs record))
      :remote-bookmarks
      (split-string (or (alist-get 'remote_bookmarks record) "") "\0" t)
      :tags (split-string (or (alist-get 'tags record) "") "\0" t)
@@ -989,14 +998,18 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
 
 (defun consult-jj-jj--parse-bookmark (line)
   "Parse one JSON bookmark record from LINE into a bookmark object."
-  (let* ((serialized
+  (let ((serialized
           (json-parse-string line :object-type 'alist
                              :array-type 'list
                              :null-object nil
-                             :false-object nil))
-         (record (alist-get 'bookmark serialized))
-         (normal-target (alist-get 'normal_target serialized))
-         (name (alist-get 'name record))
+                             :false-object nil)))
+    (consult-jj-jj--bookmark-from-record
+     (alist-get 'bookmark serialized) (alist-get 'normal_target serialized)
+     (alist-get 'conflicted serialized))))
+
+(defun consult-jj-jj--bookmark-from-record (record &optional normal-target conflicted)
+  "Build a bookmark from RECORD, its NORMAL-TARGET commit and CONFLICTED flag."
+  (let* ((name (alist-get 'name record))
          (remote (alist-get 'remote record))
          (target (alist-get 'target record)))
     (consult-jj-bookmark-create
@@ -1007,7 +1020,8 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :target-commit
      (and normal-target
           (consult-jj-jj--commit-from-record normal-target))
-     :conflicted-p (alist-get 'conflicted serialized)
+     :conflicted-p conflicted
+     :absent-p (not (seq-some #'identity target))
      :tracked-p (and (assq 'tracking_target record) t))))
 
 (defun consult-jj-jj--run (root &rest args)

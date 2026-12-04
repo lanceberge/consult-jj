@@ -19,6 +19,8 @@
 (autoload 'consult-jj-bookmark-set "consult-jj" nil t)
 (autoload 'consult-jj-commit-describe "consult-jj" nil t)
 
+(defvar consult-jj--commit-modified-root)
+
 (defcustom consult-jj-git-clone-dir "~/"
   "Initial parent directory offered by `consult-jj-git-clone'."
   :type 'directory
@@ -97,6 +99,40 @@ When COMMIT has no local bookmark, offer to set one before pushing."
                 (consult-jj-bookmark-set
                  (consult-jj-jj--rewritten-commit-id id change-id root)))))
       (or bookmark (consult-jj-bookmark-set commit)))))
+
+(defun consult-jj-git--delete-remote-bookmark (bookmark root)
+  "Delete the observed remote BOOKMARK under ROOT and refresh its tracking ref."
+  (let* ((remote (consult-jj-bookmark-remote bookmark))
+         (name (consult-jj-bookmark-name bookmark))
+         (ref (concat "refs/heads/" name))
+         (oid (pcase (consult-jj-bookmark-target bookmark)
+                (`(,(and (pred stringp) id)) id)
+                (_ (user-error "No single remote commit for %s"
+                               (consult-jj-bookmark-revision bookmark)))))
+         (default-directory root)
+         (git-dir (string-trim-right (consult-jj-jj--run root "git" "root")))
+         (url (string-trim-right
+               (consult-jj-git--run git-dir "remote" "get-url" "--push" "--" remote)))
+         (consult-jj--commit-modified-root root))
+    ;; Pushing by URL leaves the tracking ref intact until jj can untrack
+    ;; it.  A rejected lease leaves both the local bookmark and tracking intact.
+    (consult-jj-git--run git-dir "push" "--no-follow-tags"
+                         (concat "--force-with-lease=" ref ":" oid) "--" url (concat ":" ref))
+    (unwind-protect
+        (let ((branch-pattern (consult-jj-jj--exact-pattern name))
+              (remote-pattern (consult-jj-jj--exact-pattern remote)))
+          (when (consult-jj-bookmark-tracked-p bookmark)
+            (consult-jj-jj--run root "bookmark" "untrack" branch-pattern "--remote" remote-pattern))
+          (consult-jj-jj--run root "--config" "git.abandon-unreachable-commits=false"
+                              "git" "fetch" "--remote" remote-pattern "--branch" branch-pattern))
+      (run-hooks 'consult-jj-commit-modified-hook 'consult-jj-git-remote-modified-hook))))
+
+(defun consult-jj-git--run (git-dir &rest args)
+  "Run Git with ARGS against GIT-DIR and return its output."
+  (with-temp-buffer
+    (unless (equal 0 (apply #'process-file "git" nil t nil "--git-dir" git-dir args))
+      (user-error "consult-jj: git failed: %s" (string-trim (buffer-string))))
+    (buffer-string)))
 
 (defun consult-jj-git--read-clone-url ()
   "Read the Git repository URL for `consult-jj-git-clone'."

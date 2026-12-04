@@ -21,14 +21,31 @@ NAME is the local name portion.  REMOTE is nil for a local bookmark and the
 exact remote name otherwise.  REVISION is the exact revision accepted by
 Jujutsu.  TARGET preserves Jujutsu's serialized target data, including
 conflicted targets.  TARGET-COMMIT is the fully populated normal target commit
-when one exists.  CONFLICTED-P is non-nil when TARGET is conflicted."
+when one exists.  CONFLICTED-P is non-nil when TARGET is conflicted.
+ABSENT-P marks a deletion or a bookmark awaiting its first push.
+REMOTE-REFS lists the present remote copies of a local bookmark."
   name
   remote
   revision
   target
   target-commit
   conflicted-p
-  tracked-p)
+  tracked-p
+  absent-p
+  remote-refs)
+
+(defun consult-jj-bookmark--associate-remotes (bookmarks)
+  "Attach same-name remote refs to local BOOKMARKS and return BOOKMARKS."
+  (let ((by-name (make-hash-table :test #'equal)))
+    (dolist (ref bookmarks)
+      (when (and (consult-jj-bookmark-remote ref)
+                 (not (equal (consult-jj-bookmark-remote ref) "git"))
+                 (not (consult-jj-bookmark-absent-p ref)))
+        (push ref (gethash (consult-jj-bookmark-name ref) by-name))))
+    (dolist (ref bookmarks bookmarks)
+      (unless (consult-jj-bookmark-remote ref)
+        (setf (consult-jj-bookmark-remote-refs ref)
+              (reverse (gethash (consult-jj-bookmark-name ref) by-name)))))))
 
 (defcustom consult-jj-bookmark-function #'consult-jj-collect-bookmarks
   "Function used by `consult-jj-bookmark' to collect bookmark candidates.
@@ -36,6 +53,13 @@ The function receives the repository root and must return a list of
 `consult-jj-bookmark' objects."
   :type 'function
   :group 'consult-jj)
+
+(defun consult-jj-bookmark--collect (root)
+  "Collect bookmarks in ROOT with their known remote copies."
+  (let ((bookmarks (funcall consult-jj-bookmark-function root)))
+    (if (eq consult-jj-bookmark-function #'consult-jj-collect-bookmarks)
+        bookmarks
+      (consult-jj-bookmark--associate-remotes bookmarks))))
 
 (provide 'consult-jj-bookmark)
 ;;; consult-jj-bookmark.el ends here

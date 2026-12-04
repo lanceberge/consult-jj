@@ -100,6 +100,10 @@ If you want to squash changes from a previous commit (e.g. not the working copy)
 - either act on the hunk you want to squash or =embark-select= multiple then =embark-act-all=
 - hit =S= to squash then choose the destination commit of those hunks or files
 
+** Discovering Embark Actions
+
+In any of the =consult-jj= minibuffer menus, run =embark-act= followed by =C-h= to discover which embark actions are available.
+
 ** Rebasing a Commit (or multiple commits in one)
 
 # TODO link high-level overview
@@ -135,13 +139,19 @@ Run =consult-jj-diff= and provide the two revisions you'd like to diff. Narrow t
 
 ** Interacting With Bookmarks, Pushing Changes
 
-The main commands are =consult-jj-git-push=, =consult-jj-bookmark-advance=, and =consult-jj-bookmark-set=
+The main commands are =consult-jj-git-push=, =consult-jj-bookmark-advance=, =consult-jj-bookmark-set=, and =consult-jj-bookmark-delete=.
 
 Unlike =jj= itself, =consult-jj= doesn't make any distinction between commands like =bookmark set= vs. =create= vs. =move=. =consult-jj-bookmark-set= provides the same functionality as all of those since the minibuffer menu lets you either select an existing bookmark that's present in the minibuffer, or input a new bookmark.
 
+Run =M-x consult-jj-bookmark-delete= to pick a bookmark, or use the Embark action =k= on a bookmark or =b k= on a commit with a bookmark. To set a bookmark, use =b= on a bookmark target or =b s= on a commit target.
+
 The simplest way to push a commit is to call =consult-jj-modified-files=, scroll to the commit you want to push, then call =embark-act= then hit =p= to push that commit. If the commit has a bookmark, it will push that bookmark. If the commit doesn't have a bookmark, it will prompt with =consult-jj-boomkark-set= then push that bookmark. This will also prompt you to describe the commit if it isn't described.
 
-** Viewing the Evolution of a Commit (i.e. git-timemachine)
+*** Creating a new commit on a bookmark (like git checkout)
+
+Run =consult-jj-boomkark= then hit enter on the bookmark you want to create a new commit on.
+
+** Viewing the Evolution of a Commit (like git-timemachine)
 
 Run =consult-jj-timemachine= which opens a minibuffer showing all commits which modified a file and previews the file contents in each commit.
 
@@ -152,6 +162,7 @@ Run =consult-jj-timemachine= which opens a minibuffer showing all commits which 
 Run =consult-jj-op-log=. Embark actions include
 
 | Keybinding | Command               |
+|------------+-----------------------|
 | RET        | =consult-jj-op-show=    |
 | R          | =consult-jj-op-restore= |
 | r          | =consult-jj-op-revert=  |

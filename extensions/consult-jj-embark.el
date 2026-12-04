@@ -54,6 +54,7 @@
     (define-key map (kbd "D") #'consult-jj-commit-describe)
     (define-key map (kbd "u") #'consult-jj-commit-duplicate)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
+    (define-key map (kbd "B k") #'consult-jj-bookmark-delete)
     (define-key map (kbd "p") #'consult-jj-git-push)
     (define-key map (kbd "N") #'consult-jj-new-dwim)
     (define-key map (kbd "n") #'consult-jj-new)
@@ -76,6 +77,7 @@
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
+    (define-key map (kbd "k") #'consult-jj-bookmark-delete)
     (define-key map (kbd "m") #'consult-jj-bookmark-move)
     (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "n") #'consult-jj-new-onto)
@@ -201,6 +203,7 @@
     consult-jj-bookmark-move
     consult-jj-bookmark-advance
     consult-jj-bookmark-set
+    consult-jj-bookmark-delete
     consult-jj-git-fetch
     consult-jj-git-remote-select
     consult-jj-git-remote-open
@@ -255,7 +258,8 @@
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
     (consult-jj-bookmark-move . consult-jj-embark--bookmark-move-source)
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
-    (consult-jj-bookmark-set . consult-jj-embark--bookmark-set-target)
+    (consult-jj-bookmark-set . consult-jj-embark--bookmark-or-commit-target)
+    (consult-jj-bookmark-delete . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-git-push . consult-jj-embark--push-target)
     (consult-jj-git-fetch . consult-jj-embark--remote-targets)
     (consult-jj-git-remote-select . consult-jj-embark--remote-targets)
@@ -757,17 +761,19 @@ separate positional arguments."
                   "consult-jj: Embark target does not carry a bookmark")))
            (or candidates (list target))))))
 
-(cl-defun consult-jj-embark--bookmark-set-target
-    (&rest args &key run target &allow-other-keys)
-  "Run bookmark set with the structured object carried by TARGET."
+(cl-defun consult-jj-embark--bookmark-or-commit-target
+    (&rest args &key run target candidates &allow-other-keys)
+  "Run a bookmark action with the structured bookmark or commit at TARGET."
+  (when (cdr candidates)
+    (user-error "Select one bookmark or commit"))
+  (setq target (or (car candidates) target))
   (apply run
          (plist-put
           (copy-sequence args)
           :candidates
           (or (get-text-property 0 'consult-jj-bookmark target)
               (consult-jj-embark--carried-commit target)
-              (user-error
-               "consult-jj: Embark target has no bookmark destination")))))
+              (user-error "Select a bookmark or commit")))))
 
 (defun consult-jj-embark--carried-commit (candidate)
   "Return the structured Commit carried by CANDIDATE."
