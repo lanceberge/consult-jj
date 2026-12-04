@@ -18,6 +18,7 @@
 (require 'consult-jj-tag)
 
 (declare-function consult-jj-new-onto "consult-jj")
+(declare-function consult-jj--bookmark-candidates "consult-jj")
 
 (defvar consult-jj-revision-source-bookmark
   '(:name "Bookmark"
@@ -174,9 +175,8 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
 
 (defun consult-jj-revision--bookmark-items ()
   "Return structured bookmark revision items for `default-directory'."
-  (let ((bookmarks
-         (funcall consult-jj-bookmark-function default-directory)))
-    (cl-mapcar #'cons (consult-jj--bookmark-candidates bookmarks) bookmarks)))
+  (consult-jj--bookmark-candidates
+   (consult-jj-bookmark--collect default-directory)))
 
 (defun consult-jj-revision--tag-items ()
   "Return tag revision candidates for `default-directory'."

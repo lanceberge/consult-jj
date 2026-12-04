@@ -149,7 +149,7 @@ integration extensions can use it to clear package-specific selection state."
          (default-directory root)
          (name (and remote (consult-jj-git-remote-name remote)))
          (bookmarks (if remote (consult-jj-git-remote-bookmarks remote)
-                      (funcall consult-jj-bookmark-function root))))
+                      (consult-jj-bookmark--collect root))))
     (if (null bookmarks)
         (if name (message "No bookmarks known locally for %s" name)
           (message "No Jujutsu bookmarks found."))
@@ -236,6 +236,104 @@ Jujutsu configuration."
       (let ((consult-jj--commit-modified-root root))
         (run-hooks 'consult-jj-commit-modified-hook))))
   nil)
+
+;;;###autoload
+(defun consult-jj-bookmark-delete (&optional target)
+  "Delete a bookmark selected interactively or carried by TARGET.
+TARGET can be a bookmark, its exact revision name, or a commit.  If several
+bookmarks point to a commit, prompt for one.  Offer to delete the remote
+copies carried by the selection.  A remote-qualified bookmark selects only
+that remote copy."
+  (interactive)
+  (let* ((root (consult-jj--root))
+         (default-directory root)
+         (enable-recursive-minibuffers t)
+         (bookmark
+          (cond
+           ((consult-jj-bookmark-p target) target)
+           ((consult-jj-commit-p target)
+            (consult-jj--bookmark-to-delete-on-commit target))
+           ((or (null target) (stringp target))
+            (consult-jj--read-bookmark-to-delete root target))
+           (t (user-error "Select a bookmark or commit")))))
+    (when bookmark
+      (if (consult-jj-bookmark-remote bookmark)
+          (consult-jj--delete-remote-bookmark bookmark root)
+        (let ((refs (consult-jj-bookmark-remote-refs bookmark)))
+          (consult-jj--delete-bookmark
+           bookmark (and refs
+                         (y-or-n-p
+                          (format "Also delete bookmark %s on %s? "
+                                  (consult-jj-bookmark-name bookmark)
+                                  (mapconcat #'consult-jj-bookmark-remote refs ", ")))
+                         refs)
+           (consult-jj-commit-p target) root))))))
+
+(defun consult-jj--read-bookmark-to-delete (root name)
+  "Find bookmark NAME in ROOT, prompting when NAME is nil."
+  (let ((bookmarks (or (consult-jj-bookmark--collect root)
+                       (user-error "No Jujutsu bookmarks found"))))
+    (if name
+        (or (cl-find name bookmarks :key #'consult-jj-bookmark-revision :test #'equal)
+            (user-error "Unknown bookmark %s" name))
+      (consult-jj-read-bookmark bookmarks "Delete bookmark: "))))
+
+(defun consult-jj--bookmark-to-delete-on-commit (commit)
+  "Select a bookmark pointing to COMMIT using its collected refs."
+  (let* ((names (consult-jj-commit-bookmarks commit))
+         (remotes (consult-jj-commit-remote-refs commit))
+         (locals (mapcar (lambda (name)
+                           (consult-jj-bookmark-create :name name :revision name))
+                         names))
+         (refs (consult-jj-bookmark--associate-remotes (append locals remotes)))
+         (choices (seq-remove (lambda (ref)
+                                (and (consult-jj-bookmark-remote ref)
+                                     (member (consult-jj-bookmark-name ref) names)))
+                              refs)))
+    (cond ((null choices) (user-error "No bookmark points to this commit"))
+          ((null (cdr choices)) (car choices))
+          (t (consult-jj-read-bookmark choices "Delete bookmark: ")))))
+
+(defun consult-jj--delete-bookmark (bookmark push-refs scoped root)
+  "Delete BOOKMARK in ROOT and push its deletion to PUSH-REFS.
+When SCOPED, other tracked copies can exist outside the selection.
+Untrack those copies to preserve them through future pushes."
+  (let ((name (consult-jj-jj--exact-pattern (consult-jj-bookmark-name bookmark)))
+        (consult-jj--commit-modified-root root)
+        changed pushed)
+    (unwind-protect
+        (progn
+          (when (and scoped push-refs)
+            (let ((keep (cons "git" (mapcar #'consult-jj-bookmark-remote push-refs))))
+              (consult-jj-jj--run
+               root "bookmark" "untrack" name "--remote"
+               (concat "~(" (mapconcat #'consult-jj-jj--exact-pattern keep " | ") ")"))
+              (setq changed t)))
+          (dolist (ref push-refs)
+            (unless (consult-jj-bookmark-tracked-p ref)
+              (consult-jj-jj--run
+               root "bookmark" "track" name "--remote"
+               (consult-jj-jj--exact-pattern (consult-jj-bookmark-remote ref)))
+              (setq changed t)))
+          (consult-jj-jj--run root "bookmark" (if push-refs "delete" "forget") name)
+          (setq changed t)
+          (dolist (ref push-refs)
+            (consult-jj-jj--run root "git" "push" "--bookmark" name
+                                (concat "--remote=" (consult-jj-bookmark-remote ref)))
+            (setq pushed t)))
+      (when changed (run-hooks 'consult-jj-commit-modified-hook))
+      (when pushed (run-hooks 'consult-jj-git-remote-modified-hook)))))
+
+(defun consult-jj--delete-remote-bookmark (bookmark root)
+  "Delete only the remote BOOKMARK in ROOT."
+  (let ((remote (consult-jj-bookmark-remote bookmark))
+        (revision (consult-jj-bookmark-revision bookmark)))
+    (when (equal remote "git")
+      (user-error "%s is a local Git ref" revision))
+    (when (consult-jj-bookmark-absent-p bookmark)
+      (user-error "%s is already absent from the remote" revision))
+    (when (y-or-n-p (format "Delete remote bookmark %s? " revision))
+      (consult-jj-git--delete-remote-bookmark bookmark root))))
 
 (defun consult-jj-read-bookmark (bookmarks &optional prompt default)
   "Read and return one structured bookmark from BOOKMARKS, or nil.
@@ -1591,7 +1689,7 @@ The result is either `file' or `hunk'."
 
 (defun consult-jj--collect-session-bookmarks (root _tier _source-rev)
   "Collect structured bookmarks under ROOT for a live session."
-  (funcall consult-jj-bookmark-function root))
+  (consult-jj-bookmark--collect root))
 
 (defun consult-jj--present-session-bookmarks (bookmarks _root)
   "Present structured BOOKMARKS as completion candidates."

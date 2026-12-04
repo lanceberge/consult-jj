@@ -24,7 +24,9 @@ is non-nil for `@', and PARENT-P is non-nil for commits in `@-'.
 
 SHORT-CHANGE-ID, CHANGE-ID-UNIQUE, CHANGE-ID-REMAINDER, SHORT-COMMIT-ID, and
 CHANGE-OFFSET retain Jujutsu-formatted identity.  REMOTE-BOOKMARKS and TAGS
-contain Jujutsu's non-redundant formatted reference names.
+contain Jujutsu's non-redundant formatted reference names.  REMOTE-REFS
+contains the structured remote bookmarks pointing to this commit, including
+synchronized bookmarks.
 WORKING-COPY-WORKSPACES names every workspace at this commit.  DIVERGENT-P,
 IMMUTABLE-P, EMPTY-P, and CONFLICTED-P retain commit state.
 GRAPH-PREFIX is ready-to-display compact Jujutsu topology, or nil.
@@ -53,7 +55,8 @@ rows used by the optional two-line commit presentation."
   conflicted-p
   graph-prefix
   two-line-graph-prefix
-  two-line-graph-continuation)
+  two-line-graph-continuation
+  remote-refs)
 
 (defun consult-jj--commit-id (commit)
   "Return the exact commit ID represented by COMMIT.
