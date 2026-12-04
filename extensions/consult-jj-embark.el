@@ -214,7 +214,7 @@
     consult-jj-op-diff
     consult-jj-workspace-forget
     consult-jj-workspace-update-stale)
-  "consult-jj actions Embark invokes non-interactively with adapted targets.")
+  "Actions needing list dispatch in addition to the per-commit actions.")
 
 (defconst consult-jj-embark--default-actions
   '((consult-jj-modified-file . find-file)
@@ -331,14 +331,16 @@
         (push installed embark-keymap-alist)
         (push (copy-tree installed)
               consult-jj-embark--installed-keymap-entries))))
-  (dolist (action consult-jj-embark--multitarget-actions)
-    (unless (memq action embark-multitarget-actions)
-      (push action embark-multitarget-actions)
-      (push action consult-jj-embark--installed-multitarget-actions)))
   (dolist (registration consult-jj-embark--around-action-hooks)
     (let* ((action (car registration))
            (hook (cdr registration))
            (entry (assq action embark-around-action-hooks)))
+      ;; List dispatch passes the selection as an argument and leaves prompts free.
+      (when (and (or (eq hook #'consult-jj-embark--commit-target)
+                     (memq action consult-jj-embark--multitarget-actions))
+                 (not (memq action embark-multitarget-actions)))
+        (push action embark-multitarget-actions)
+        (push action consult-jj-embark--installed-multitarget-actions))
       (unless (memq hook (cdr entry))
         (unless entry
           (setq entry (list action))
@@ -513,15 +515,16 @@ repository root crosses the Embark seam."
                 (consult-jj-edit revision)))))))
 
 (cl-defun consult-jj-embark--commit-target
-    (&rest args &key run target &allow-other-keys)
-  "Run an Embark action with the commit object carried by TARGET."
-  (apply run
-         (plist-put
-          (copy-sequence args)
-          :target
-          (or (consult-jj-embark--carried-commit target)
-              (user-error
-               "consult-jj: Embark target does not carry a commit")))))
+    (&rest args &key action &allow-other-keys)
+  "Call ACTION once per selected commit, passing the commit as its argument."
+  (let ((extra-args (and (eq action #'consult-jj-commit-duplicate)
+                         current-prefix-arg '(nil choose))))
+    (apply #'consult-jj-embark--commit-targets
+           (plist-put args :action
+                      (lambda (commits)
+                        (let ((enable-recursive-minibuffers t))
+                          (dolist (commit commits)
+                            (apply action commit extra-args))))))))
 
 (cl-defun consult-jj-embark--rebase-targets
     (&rest args &key run candidates target &allow-other-keys)
@@ -558,22 +561,11 @@ repository root crosses the Embark seam."
      (t (apply run (plist-put args :candidates (car remotes)))))))
 
 (cl-defun consult-jj-embark--single-commit-target
-    (&rest args &key run action candidates target &allow-other-keys)
+    (&rest args &key candidates &allow-other-keys)
   "Run ACTION with one structured source commit."
-  (let ((candidates (or candidates (list target))))
-    (unless (= (length candidates) 1)
-      (user-error
-       "consult-jj: Action accepts exactly one source commit"))
-    (let ((commit
-           (or (consult-jj-embark--carried-commit (car candidates))
-               (user-error
-                "consult-jj: Embark target does not carry a commit"))))
-      (apply run
-             (plist-put
-              (copy-sequence args)
-              :action
-              (lambda (_targets)
-                (funcall action commit)))))))
+  (when (cdr candidates)
+    (user-error "consult-jj: Action accepts exactly one source commit"))
+  (apply #'consult-jj-embark--commit-target args))
 
 (cl-defun consult-jj-embark--commit-targets
     (&rest args &key run candidates target &allow-other-keys)

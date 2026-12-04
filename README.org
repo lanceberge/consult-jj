@@ -184,6 +184,13 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 | d   | Divergent commits      |
 | t   | Tagged commits         |
 
+* Common Issues
+** Operating on elided revisions
+
+- If a commit doesn't show up up in the =consult-jj-log= menu, it's because it's "elided" by jj, which by default is commits matching the revset =~(present(@) | ancestors(immutable_heads().., 2) | trunk())=
+  - Intuitively =jj log=, and therefore also =consult-jj-log= just doesn't show you immutable commits other than the most recent one
+- To view these additional commits, press =M-+= in a =consult-jj-log= to expand to the next revset in the =consult-jj-log-revsets= variable
+
 * Limitations
 
 - Line-based hunk operations are not yet supported. The workflow I have in mind for this would be to =embark-export=
