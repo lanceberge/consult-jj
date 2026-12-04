@@ -1,0 +1,5 @@
+Read [[file:docs/terminology.org][terminology]] and [[file:docs/prds/][PRDs]]
+
+Prefer to work on existing, unassigned issues in the github issue tracker. Small bug fixes are otherwise welcome but large features are not.
+
+Issues are very welcome. Please create issues for anything you find unintuitive, poorly documented, slow, annoying, cringe, unsupported workflows, or bugs

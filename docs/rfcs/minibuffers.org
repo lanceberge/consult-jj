@@ -1,0 +1,6 @@
+Minibuffer menus SHOULD have consult narrow keys
+Minibuffer menus SHOULD have consult preview buffers by default with configurable customize variables to disable each
+Minibuffer targets SHOULD have their own corresponding structs
+Minibuffer menus MUST be in their own file named after the minibuffer menus entrypoint
+Minibuffer menus SHOULD have marginalia annotations, generally including all additional data shown by the corresponding jj command
+Minibuffer menus SHOULD be included in embark-become maps where sensible

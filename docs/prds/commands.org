@@ -1,0 +1,6 @@
+Commands SHOULD function interactively
+Commands SHOULD function on embark targets of all target types that make intuitive sense
+Commands SHOULD function on multiple targets via embark-act-all
+Commands MUST be customizable via customizable variables on anything they do out-of the box that users might not like
+Commands SHOULD contain hooks
+Commands SHOULD be tested
