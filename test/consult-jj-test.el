@@ -4,6 +4,28 @@
 (require 'ert-x)
 (require 'consult-jj)
 
+(ert-deftest consult-jj-commit-squash-reuses-destination-after-rewrite ()
+  (skip-unless (executable-find consult-jj-jj-executable))
+  (ert-with-temp-directory root
+    (let ((default-directory root)
+          (consult-jj-commit-modified-hook nil))
+      (with-environment-variables (("JJ_CONFIG" null-device)
+                                   ("JJ_USER" "Test")
+                                   ("JJ_EMAIL" "test@example.org"))
+        (consult-jj-jj--run root "git" "init")
+        (consult-jj-jj--run root "bookmark" "create" "dest")
+        (let ((destination (consult-jj-jj--resolve-single-revision "dest" root)))
+          (consult-jj-jj--run root "new")
+          (with-temp-file "first" (insert "one\n"))
+          (consult-jj-jj--run root "new")
+          (with-temp-file "second" (insert "two\n"))
+
+          ;; Reuse the destination selected before the first squash.
+          (consult-jj-commit-squash "@-" destination 'destination root)
+          (consult-jj-commit-squash "@" destination 'destination root)
+          (should (equal (consult-jj-jj--run root "file" "list" "-r" "dest")
+                         "first\nsecond\n")))))))
+
 (ert-deftest consult-jj-timemachine-preview-keeps-source-position ()
   (save-window-excursion
     (with-temp-buffer
