@@ -206,7 +206,7 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 
 - If a commit doesn't show up up in the =consult-jj-log= menu, it's because it's "elided" by jj, which by default is commits matching the revset =~(present(@) | ancestors(immutable_heads().., 2) | trunk())=
   - Intuitively =jj log=, and therefore also =consult-jj-log= just doesn't show you immutable commits other than the most recent one
-- To view these additional commits, press =M-+= in a =consult-jj-log= to expand to the next revset in the =consult-jj-log-revsets= variable
+- In a commit prompt, including a squash destination or the Commit source in a revision prompt, press =M-+= to expand to the next revset in =consult-jj-log-revsets=. Press =M--= to return to the previous tier.
 
 * Limitations
 

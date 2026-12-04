@@ -69,7 +69,7 @@ returns a list of `consult-jj-commit' objects."
     "present(@) | ancestors(immutable_heads().., 50) | trunk()"
     "present(@) | ancestors(immutable_heads().., 100) | trunk()"
     "all()")
-  "Ordered revset tiers used by `consult-jj-log'.
+  "Ordered revset tiers used when selecting commits.
 The `default' entry uses Jujutsu's configured `revsets.log'.
 String entries are passed as explicit revsets.  Entries
 should be ordered from narrowest to broadest."
@@ -107,7 +107,7 @@ dynamically bound to the repository root while the function runs."
     (define-key map (kbd "M-+") #'consult-jj-log-expand)
     (define-key map (kbd "M--") #'consult-jj-log-shrink)
     map)
-  "Keymap active in `consult-jj-log' minibuffers.")
+  "Keymap active when selecting commits.")
 
 (define-minor-mode consult-jj-log-minibuffer-mode
   "Enable commit-log tier commands in the current minibuffer."
@@ -147,7 +147,7 @@ Numeric prefixes have no meaning and signal a `user-error'."
     (if (null commits)
         (message "No Jujutsu commits found.")
       (when-let* ((selected
-                  (consult-jj--read-commit commits nil root nil revset)))
+                  (consult-jj-read-commit commits nil nil revset)))
         (funcall consult-jj-log-visit-function
                  (consult-jj--commit-id selected)))))
   nil)
@@ -201,15 +201,6 @@ start at the invoking buffer's line and column when possible."
   "Shrink the active or replacing commit log by one revset tier."
   (interactive)
   (consult-jj-log--move-tier -1))
-
-(defun consult-jj-read-commit (commits &optional prompt default)
-  "Read and return one structured commit from COMMITS, or nil.
-COMMITS must contain `consult-jj-commit' objects.  Completion candidates show
-captured compact topology followed by the first description line.  Commits
-without captured topology remain flat.  PROMPT defaults to
-`Jujutsu commits: '.  DEFAULT, when non-nil, is the commit offered as the
-default candidate."
-  (consult-jj--read-commit commits prompt nil default))
 
 (defun consult-jj--read-file-history (commits file root)
   "Read a file-history entry for FILE from COMMITS under ROOT."
@@ -272,13 +263,17 @@ default candidate."
         (consult-jj-log next))))
   nil)
 
-(defun consult-jj--read-commit
-    (commits prompt &optional live-root default revset)
-  "Read one of COMMITS using PROMPT, or return nil.
-When LIVE-ROOT is non-nil, register a refreshable log session there.
-DEFAULT, when non-nil, is the commit offered as the default candidate.
-REVSET is the active tier retained by a live session."
-  (let* ((candidates (consult-jj--commit-candidates commits))
+(defun consult-jj-read-commit (commits &optional prompt default revset)
+  "Read and return one structured commit from COMMITS, or nil.
+PROMPT defaults to `Jujutsu commits: '.  DEFAULT is the commit offered
+as the default candidate.  REVSET is the initial tier represented by
+COMMITS and defaults to `default'.  Tier changes read from the Jujutsu
+repository in `default-directory'."
+  (let* ((tier (or revset 'default))
+         (consult-jj-log-revsets
+          (if (member tier consult-jj-log-revsets) consult-jj-log-revsets
+            (cons tier consult-jj-log-revsets)))
+         (candidates (consult-jj--commit-candidates commits))
          (default-candidate
           (and
            default
@@ -288,36 +283,23 @@ REVSET is the active tier retained by a live session."
                (consult-jj-commit-commit-id
                 (get-text-property 0 'consult-jj-commit candidate))
                (consult-jj-commit-commit-id default)))
-            candidates)))
-         (state (consult-jj--log-preview-state)))
+            candidates))))
     (when candidates
-      (let ((read
-             (lambda ()
-               (consult--read
-                (if live-root
-                    (consult-jj--live-candidate-collection
-                     candidates live-root 'log revset
-                     #'consult-jj-log--collect-session-commits
-                     #'consult-jj-log--present-session-commits)
-                  candidates)
-                :prompt (or prompt "Jujutsu commits: ")
-                :async-wrap #'consult-jj--async-wrap
-                :category 'consult-jj-commit
-                :require-match t
-                :sort nil
-                :narrow (and live-root
-                             '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
-                                      (?d . "Divergent") (?t . "Tagged"))
-                               :predicate consult-jj-log--narrow-p))
-                :lookup #'consult-jj--lookup-commit
-                :default default-candidate
-                :history '(:input consult--line-history)
-                :state state))))
-        (if live-root
-            (minibuffer-with-setup-hook
-                #'consult-jj-log-minibuffer-mode
-              (funcall read))
-          (funcall read))))))
+      (consult--read
+       (consult-jj--live-candidate-collection
+        candidates default-directory 'log tier)
+       :prompt (or prompt "Jujutsu commits: ")
+       :async-wrap #'consult-jj--async-wrap
+       :category 'consult-jj-commit
+       :require-match t
+       :sort nil
+       :narrow '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
+                        (?d . "Divergent") (?t . "Tagged"))
+                 :predicate consult-jj-log--narrow-p)
+       :lookup #'consult-jj--lookup-commit
+       :default default-candidate
+       :history '(:input consult--line-history)
+       :state (consult-jj--log-preview-state)))))
 
 (defun consult-jj-log--narrow-p (candidate)
   "Return non-nil if CANDIDATE matches the active narrowing key."
@@ -428,7 +410,8 @@ REVSET is the active tier retained by a live session."
 (consult-jj--register-candidate-session-adapter
  'log
  #'consult-jj-log--collect-session-commits
- #'consult-jj-log--present-session-commits)
+ #'consult-jj-log--present-session-commits
+ #'consult-jj-log-minibuffer-mode)
 
 (defun consult-jj--commit-candidates (commits)
   "Build completion candidates for structured COMMITS in source order."

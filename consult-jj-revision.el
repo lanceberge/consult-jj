@@ -41,7 +41,7 @@
   '(:name "Commit"
     :narrow ?c
     :category consult-jj-commit
-    :items consult-jj-revision--commit-items
+    :async consult-jj-revision--commit-collection
     :state consult-jj-revision--commit-preview-state
     :action consult-jj-revision--new-child)
   "Commit source used for revision selection.")
@@ -51,8 +51,8 @@
     consult-jj-revision-source-tag
     consult-jj-revision-source-commit)
   "Ordered Consult sources used for revision selection.
-Each symbol names a Consult source plist with an `:items' function.  The
-function runs with `default-directory' bound to the selected repository root.
+Each symbol names a Consult source plist.  Sources run with
+`default-directory' bound to the selected repository root.
 Sources may be omitted, reordered, or extended without advice."
   :type '(repeat symbol)
   :group 'consult-jj)
@@ -61,8 +61,7 @@ Sources may be omitted, reordered, or extended without advice."
 (defun consult-jj-revision ()
   "Select a Jujutsu revision and create a new child commit there."
   (interactive)
-  (let ((consult-async-split-style nil)
-        (root (file-name-as-directory (expand-file-name (consult-jj--root)))))
+  (let ((root (file-name-as-directory (expand-file-name (consult-jj--root)))))
     (consult-jj-revision--select
      consult-jj-revision-sources "Jujutsu revisions: " root t))
   nil)
@@ -82,6 +81,7 @@ project root."
   "Read a revision from CONFIGURED-SOURCES under ROOT using PROMPT.
 When LIVE-P is non-nil, register refreshable sessions for the sources."
   (let* ((default-directory root)
+         (consult-async-split-style nil)
          (sources (if live-p
                       (mapcar (lambda (source)
                                 (consult-jj-revision--live-source source root))
@@ -105,14 +105,14 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
          (collect (lambda (refresh-root _tier _source-rev)
                     (let ((default-directory refresh-root))
                       (consult-jj-revision--live-items
-                       (if (functionp items) (funcall items) items)))))
-         (initial (funcall collect root nil nil)))
-    (cl-remf source :items)
-    (setq source
-          (plist-put source :async
-                     (consult-jj--live-candidate-collection
-                      initial root 'revision nil collect
-                      (lambda (candidates _root) candidates))))
+                       (if (functionp items) (funcall items) items))))))
+    (when (plist-member source :items)
+      (cl-remf source :items)
+      (setq source
+            (plist-put source :async
+                       (consult-jj--live-candidate-collection
+                        (funcall collect root nil nil) root 'revision nil collect
+                        (lambda (candidates _root) candidates)))))
     (when action
       (setq source
             (plist-put source :action
@@ -183,11 +183,13 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
   (let ((tags (funcall consult-jj-tag-function default-directory)))
     (consult-jj-tag--candidates tags)))
 
-(defun consult-jj-revision--commit-items ()
-  "Return commit revision candidates for `default-directory'."
-  (let ((commits
-         (funcall consult-jj-log-function default-directory 'default)))
-    (consult-jj--commit-candidates commits)))
+(defun consult-jj-revision--commit-collection (sink)
+  "Send the expandable commit source for `default-directory' to SINK."
+  (let* ((tier (car consult-jj-log-revsets))
+         (commits (funcall consult-jj-log-function default-directory tier)))
+    (funcall (consult-jj--live-candidate-collection
+              (consult-jj--commit-candidates commits) default-directory 'log tier)
+             sink)))
 
 (defun consult-jj--revision-id (revision)
   "Return the exact Jujutsu revision identity carried by REVISION.

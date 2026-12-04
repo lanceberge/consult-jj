@@ -34,6 +34,25 @@
         (should (equal (prompt-state-after "C-e" #'consult-jj-conflicted-files)
                        '("" ("two"))))))))
 
+(ert-deftest consult-jj-commit-squash-expands-destination ()
+  (let* ((tip (consult-jj-commit-create :commit-id "tip" :description "tip"))
+         (old (consult-jj-commit-create :commit-id "old" :description "older"))
+         (consult-jj-log-revsets '("all()"))
+         tiers
+         (consult-jj-log-function
+          (lambda (_root tier)
+            (push tier tiers)
+            (if (eq tier 'default) (list tip) (list tip old))))
+         (consult-jj-log-preview-style 'none)
+         (consult-jj-commit-modified-hook nil)
+         destination)
+    (cl-letf (((symbol-function 'consult-jj-jj--commit-squash)
+               (lambda (_source dest &rest _) (setq destination dest))))
+      (ert-simulate-keys (kbd "M-+ M-- M-+ o l d TAB RET")
+        (consult-jj-commit-squash tip nil 'destination default-directory))
+      (should (equal (nreverse tiers) '(default "all()" default "all()")))
+      (should (equal destination "old")))))
+
 (ert-deftest consult-jj-commit-squash-reuses-destination-after-rewrite ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
@@ -109,3 +128,15 @@
                                   (throw 'input (minibuffer-contents-no-properties)))
                                 nil t))
                   (ert-simulate-keys (kbd "C-e") (consult-jj-revision)))))))))
+
+(ert-deftest consult-jj-read-revision-expands-commit-source ()
+  (let* ((old (consult-jj-commit-create :commit-id "old" :description "older"))
+         (consult-jj-revision-sources
+          '((:name "Bookmark" :narrow ?b :items ("main"))
+            consult-jj-revision-source-commit))
+         (consult-jj-log-revsets '(default "all()"))
+         (consult-jj-log-function (lambda (_root tier)
+                                    (when (equal tier "all()") (list old))))
+         (consult-preview-key nil))
+    (should (eq old (ert-simulate-keys (kbd "c SPC M-+ TAB M-v RET")
+                      (consult-jj-read-revision nil default-directory))))))
