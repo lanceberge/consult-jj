@@ -77,6 +77,7 @@
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
     (define-key map (kbd "m") #'consult-jj-bookmark-move)
+    (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "n") #'consult-jj-new-onto)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
@@ -523,19 +524,14 @@ repository root crosses the Embark seam."
                "consult-jj: Embark target does not carry a commit")))))
 
 (cl-defun consult-jj-embark--rebase-targets
-    (&rest args &key run action candidates target &allow-other-keys)
-  (let ((commits
-         (mapcar
-          (lambda (candidate)
-            (or (consult-jj-embark--carried-commit candidate)
-                (user-error "consult-jj: Embark target does not carry a commit")))
-          (or candidates (list target)))))
-    (apply run
-           (plist-put
-            (plist-put (copy-sequence args) :candidates commits)
-            :action
-            (lambda (_targets)
-              (funcall action (if (cdr commits) commits (car commits))))))))
+    (&rest args &key run candidates target &allow-other-keys)
+  (if (cdr candidates)
+      (apply #'consult-jj-embark--commit-targets args)
+    (let* ((candidate (or (car candidates) target))
+           (source (or (get-text-property 0 'consult-jj-bookmark candidate)
+                       (consult-jj-embark--carried-commit candidate)
+                       (user-error "consult-jj: Select a bookmark or commit to rebase"))))
+      (apply run (plist-put (copy-sequence args) :candidates source)))))
 
 (cl-defun consult-jj-embark--push-target
     (&rest args &key candidates target &allow-other-keys)
