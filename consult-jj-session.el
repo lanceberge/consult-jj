@@ -30,10 +30,10 @@
   "Shared mutable state for coalescing one semantic mutation's refresh.")
 
 (defun consult-jj--register-candidate-session-adapter
-    (view collect present)
-  "Register COLLECT and PRESENT refresh functions for VIEW."
+    (view collect present &optional minibuffer-mode)
+  "Register COLLECT, PRESENT and optional MINIBUFFER-MODE for VIEW."
   (setf (alist-get view consult-jj--candidate-session-adapters)
-        (cons collect present)))
+        (list collect present minibuffer-mode)))
 
 (defun consult-jj--root ()
   "Return the current project root, or signal a `user-error'."
@@ -73,6 +73,9 @@ objects and ROOT and returns completion candidates."
                     (consult-jj--replace-live-candidates
                      sink candidates input))))
            (push session consult-jj--candidate-sessions)
+           (when-let* ((adapter (alist-get view consult-jj--candidate-session-adapters))
+                       (mode (nth 2 adapter)))
+             (funcall mode 1))
            nil)
           ('destroy
            (setq consult-jj--candidate-sessions
@@ -114,7 +117,7 @@ interfaces."
                   (car adapter)))
              (present
               (or (consult-jj--candidate-session-present session)
-                  (cdr adapter)))
+                  (cadr adapter)))
              (key
               (list
                collect
