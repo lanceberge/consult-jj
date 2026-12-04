@@ -156,7 +156,8 @@ Numeric prefixes have no meaning and signal a `user-error'."
 (defun consult-jj-timemachine (&optional file prefix)
   "Browse commits modifying FILE in the invoking Jujutsu repository.
 Interactively, use the current buffer's visited file.  With a universal
-PREFIX, choose a file from the current project's files."
+PREFIX, choose a file from the current project's files.  File previews
+start at the invoking buffer's line and column when possible."
   (interactive (list nil current-prefix-arg))
   (when (integerp prefix)
     (user-error "consult-jj: Numeric prefixes are not valid for file history"))
@@ -454,6 +455,8 @@ REVSET is the active tier retained by a live session."
     ('none nil)
     ('contents
      (let ((preview (consult--buffer-preview))
+           (line (line-number-at-pos nil t))
+           (column (current-column))
            buffer)
        (lambda (action entry)
          (when (and (eq action 'preview) entry)
@@ -478,7 +481,9 @@ REVSET is the active tier retained by a live session."
              (font-lock-mode 1)
              (font-lock-ensure)
              (view-mode 1)
-             (goto-char (point-min))))
+             (goto-char (point-min))
+             (forward-line (1- line))
+             (move-to-column column)))
          (funcall preview action
                   (and (eq action 'preview) entry buffer))
          (when (and (memq action '(exit return)) (buffer-live-p buffer))

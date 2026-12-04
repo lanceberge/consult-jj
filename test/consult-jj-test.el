@@ -4,6 +4,31 @@
 (require 'ert-x)
 (require 'consult-jj)
 
+(ert-deftest consult-jj-timemachine-preview-keeps-source-position ()
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (insert "first\nsecond\nthird")
+      (narrow-to-region (line-beginning-position 0) (point-max))
+      (move-to-column 3)
+      (let* ((entry (consult-jj-file-history-entry-create
+                     :commit "rev" :file "file.txt"))
+             (state (consult-jj-log--file-preview-state default-directory)))
+        (unwind-protect
+            (pcase-dolist (`(,contents ,line ,column)
+                           '(("one\ntwo\nthree" 3 3)
+                             ("one\nx" 2 1)
+                             ("one\ntwo\nthree" 3 3)))
+              (cl-letf (((symbol-function 'consult-jj-jj--run)
+                         (lambda (&rest _) contents)))
+                (funcall state 'preview entry))
+              (with-current-buffer (window-buffer)
+                (should (= (line-number-at-pos) line))
+                (should (= (current-column) column))))
+          (funcall state 'preview nil)
+          (funcall state 'exit nil)
+          (funcall state 'return nil))))))
+
 (ert-deftest consult-jj-rebase-reads-destination-from-revision-sources ()
   (let* ((source (consult-jj-commit-create :commit-id "abc"))
          (destination (consult-jj-bookmark-create :revision "main"))
