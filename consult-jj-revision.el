@@ -88,14 +88,25 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
                               (consult--multi-enabled-sources configured-sources))
                     configured-sources))
          (selected
-          (consult--multi
-           sources
+          (consult-jj--read-with-revset
+           #'consult--multi sources
            :prompt prompt
            :require-match t
            :sort nil
            :history '(:input consult--line-history))))
-    (when selected
+    (if (consult-jj-commit-p selected)
+        (progn
+          (when live-p (consult-jj-revision--act-on-revset-commit sources selected))
+          selected)
       (consult-jj-revision--candidate-value (car selected)))))
+
+(defun consult-jj-revision--act-on-revset-commit (sources commit)
+  "Apply the enabled commit source's action to COMMIT after leaving the picker.
+Use the standard commit source when SOURCES contains only other categories."
+  (let ((source (cl-find 'consult-jj-commit sources
+                         :key (lambda (src) (plist-get src :category)))))
+    (when-let* ((action (plist-get (or source consult-jj-revision-source-commit) :action)))
+      (funcall action commit))))
 
 (defun consult-jj-revision--live-source (source root)
   "Return a refreshable copy of SOURCE for revisions under ROOT."

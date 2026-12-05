@@ -166,25 +166,24 @@ These references have the special remote name `git' and are displayed with an
     (13 . ?┤) (14 . ?┬) (15 . ?┼))
   "Canonical compact glyph for each set of connection bits.")
 
+(defun consult-jj-jj--log-query (revset)
+  "Return (PARSER . ARGS) for a structured log query over REVSET."
+  (cons (if consult-jj-commit-two-line-mode
+            #'consult-jj-jj--parse-two-line-graph-commits
+          #'consult-jj-jj--parse-graph-commits)
+        (append (list "log")
+                (when (stringp revset) (list "--revision" revset))
+                (if consult-jj-commit-two-line-mode
+                    (list "--template" consult-jj-jj--two-line-log-template)
+                  (list "--config" consult-jj-jj--log-graph-style-config
+                        "--config" consult-jj-jj--log-node-config
+                        "--template" consult-jj-jj--log-template)))))
+
 (defun consult-jj-collect-commits (root revset)
   "Return structured Jujutsu log commits collected in ROOT for REVSET.
 The `default' REVSET uses Jujutsu's configured `revsets.log'."
-  (let ((output
-         (apply #'consult-jj-jj--run
-                root "log"
-                (append
-                 (when (stringp revset)
-                   (list "--revision" revset))
-                 (if consult-jj-commit-two-line-mode
-                     (list "--template"
-                           consult-jj-jj--two-line-log-template)
-                   (list
-                    "--config" consult-jj-jj--log-graph-style-config
-                    "--config" consult-jj-jj--log-node-config
-                    "--template" consult-jj-jj--log-template))))))
-    (if consult-jj-commit-two-line-mode
-        (consult-jj-jj--parse-two-line-graph-commits output)
-      (consult-jj-jj--parse-graph-commits output))))
+  (pcase-let ((`(,parse . ,args) (consult-jj-jj--log-query revset)))
+    (funcall parse (apply #'consult-jj-jj--run root args))))
 
 (defun consult-jj-collect-bookmarks (root)
   "Return visible structured local and remote Jujutsu bookmarks in ROOT."

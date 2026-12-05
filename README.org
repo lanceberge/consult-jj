@@ -85,6 +85,7 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ("C-c jt" . #'consult-jj-tag)
   ("C-c jo" . #'consult-jj-op-log)
   ("C-c jrl" . #'consult-jj-revision)
+  ("C-c jrr" . #'consult-jj-revset)
   ("C-c jbl" . #'consult-jj-boomkark)
   ("C-c jgr" . #'consult-jj-git-remote)
 
@@ -107,7 +108,11 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 
   ;; two-line mode displays the consult-jj-log menu with each item occupying two lines instead of one.
   ;; This enables the log graph glyphs to be displayed the same as `jj log' does by default -- using two lines.
-  (consult-jj-two-line-mode))
+  (consult-jj-two-line-mode)
+
+  ;; enable bookmark name completion in `consult-jj-revset'
+  (require 'consult-jj-capfs)
+  (consult-jj-capfs-mode 1))
 #+END_SRC
 
 * Usage
@@ -233,6 +238,12 @@ Run =consult-jj-op-log=. Embark actions include
 Run =M-x consult-jj-git-clone= to clone a Git repository with =jj git clone=. If the clipboard contains a recognized Git URL, the command offers to use it; otherwise, enter the URL when prompted. Then choose an existing parent directory for the new repository. The directory prompt starts at =consult-jj-git-clone-dir=, which defaults to =~/=.
 
 After a successful clone, the command runs =consult-jj-git-clone-command= from the new repository. This defaults to =project-find-file=; set it to =nil= to skip the follow-up command.
+
+** Browsing a revset
+
+Run =consult-jj-revset= and type a jj expression such as =@ | @-=.
+
+From any commit or revision prompt, press =C-c C-r= to choose by revset. For example, if you want to squash to a commit, referenced by revset, run =consult-jj-squash=, then hit =C-c C-r= and input the revset you'd like to find the commit you want to squash to.
 
 ** Narrowing
 

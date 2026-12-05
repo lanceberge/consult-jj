@@ -18,6 +18,7 @@
 (require 'consult-jj-commit)
 (require 'consult-jj-jj)
 (require 'consult-jj-session)
+(require 'consult-jj-reader)
 
 (declare-function consult-jj-view-diff-in-revision "consult-jj")
 
@@ -146,12 +147,8 @@ Numeric prefixes have no meaning and signal a `user-error'."
          (commits
           (funcall consult-jj-log-function root revset)))
     (setq consult-jj--last-log-tier revset)
-    (if (null commits)
-        (message "No Jujutsu commits found.")
-      (when-let* ((selected
-                  (consult-jj-read-commit commits nil nil revset)))
-        (funcall consult-jj-log-visit-function
-                 (consult-jj--commit-id selected)))))
+    (when-let* ((selected (consult-jj-read-commit commits nil nil revset)))
+      (funcall consult-jj-log-visit-function (consult-jj--commit-id selected))))
   nil)
 
 ;;;###autoload
@@ -265,8 +262,16 @@ start at the invoking buffer's line and column when possible."
         (consult-jj-log next))))
   nil)
 
+(defconst consult-jj-log--narrow
+  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
+           (?d . "Divergent") (?t . "Tagged"))
+    :predicate consult-jj-log--narrow-p)
+  "Consult narrowing for commit candidates.")
+
 (defun consult-jj-read-commit (commits &optional prompt default revset)
-  "Read and return one structured commit from COMMITS, or nil.
+  "Read a structured commit using COMMITS as the initial candidates.
+A fresh revset can select any matching commit in the repository, even
+when COMMITS is empty.  Invoke `consult-jj-choose-by-revset' to switch.
 PROMPT defaults to `Jujutsu commits: '.  DEFAULT is the commit offered
 as the default candidate.  REVSET is the initial tier represented by
 COMMITS and defaults to `default'.  Tier changes read from the Jujutsu
@@ -286,22 +291,20 @@ repository in `default-directory'."
                 (get-text-property 0 'consult-jj-commit candidate))
                (consult-jj-commit-commit-id default)))
             candidates))))
-    (when candidates
-      (consult--read
-       (consult-jj--live-candidate-collection
-        candidates default-directory 'log tier)
-       :prompt (or prompt "Jujutsu commits: ")
-       :async-wrap #'consult-jj--async-wrap
-       :category 'consult-jj-commit
-       :require-match t
-       :sort nil
-       :narrow '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
-                        (?d . "Divergent") (?t . "Tagged"))
-                 :predicate consult-jj-log--narrow-p)
-       :lookup #'consult-jj--lookup-commit
-       :default default-candidate
-       :history '(:input consult--line-history)
-       :state (consult-jj--log-preview-state)))))
+    (consult-jj--read-with-revset
+     #'consult--read
+     (consult-jj--live-candidate-collection
+      candidates default-directory 'log tier)
+     :prompt (or prompt "Jujutsu commits: ")
+     :async-wrap #'consult-jj--async-wrap
+     :category 'consult-jj-commit
+     :require-match t
+     :sort nil
+     :narrow consult-jj-log--narrow
+     :lookup #'consult-jj--lookup-commit
+     :default default-candidate
+     :history '(:input consult--line-history)
+     :state (consult-jj--log-preview-state))))
 
 (defun consult-jj-log--narrow-p (candidate)
   "Return non-nil if CANDIDATE matches the active narrowing key."
