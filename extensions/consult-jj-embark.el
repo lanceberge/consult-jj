@@ -79,6 +79,7 @@
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
     (define-key map (kbd "k") #'consult-jj-bookmark-delete)
     (define-key map (kbd "m") #'consult-jj-bookmark-move)
+    (define-key map (kbd "p") #'consult-jj-bookmark-push)
     (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "n") #'consult-jj-new-onto)
     (define-key map (kbd "d") #'consult-jj-diff)
@@ -202,6 +203,7 @@
     consult-jj-commit-squash
     consult-jj-bookmark-move
     consult-jj-bookmark-advance
+    consult-jj-bookmark-push
     consult-jj-bookmark-set
     consult-jj-bookmark-delete
     consult-jj-git-fetch
@@ -258,6 +260,7 @@
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
     (consult-jj-bookmark-move . consult-jj-embark--bookmark-move-source)
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
+    (consult-jj-bookmark-push . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-set . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-bookmark-delete . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-git-push . consult-jj-embark--push-target)
@@ -749,7 +752,7 @@ separate positional arguments."
 
 (cl-defun consult-jj-embark--bookmark-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run bookmark advancement with structured bookmark CANDIDATES."
+  "Run a bookmark action with structured bookmark CANDIDATES."
   (apply run
          (plist-put
           (copy-sequence args)

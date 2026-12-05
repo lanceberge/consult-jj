@@ -57,13 +57,24 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   :bind
   ("C-c ju" . #'consult-jj-undo)
   ("C-c jr" . #'consult-jj-redo)
-  ("C-c jf" . #'consult-jj-git-fetch)
-  ("C-c jt" . #'consult-jj-tag)
 
+  ("C-c jf" . #'consult-jj-git-fetch)
   ("C-c jp" . #'consult-jj-git-push)
+
+  ("C-c jT" . #'consult-jj-timemachine)
+
+  ("C-c jwu" . #'consult-jj-workspace-update-stale)
   ("C-c jwl" . #'consult-jj-workspace-list)
+
   ("C-c jba" . #'consult-jj-bookmark-advance)
+  ("C-c jbs" . #'consult-jj-bookmark-set)
+  ("C-c jbp" . #'consult-jj-bookmark-push)
+  ("C-c jbd" . #'consult-jj-bookmark-delete)
+
   ("C-c jn" . #'consult-jj-new-dwim) ;; creates a new commit on top of @
+
+  ("C-c jt" . #'consult-jj-tag)
+  ("C-c jo" . #'consult-jj-op-log)
   ("C-c jl" . #'consult-jj-revision)
   (:map ctl-x-map
         ("v=" . #'consult-jj-modified-hunks)
@@ -144,6 +155,8 @@ The main commands are =consult-jj-git-push=, =consult-jj-bookmark-advance=, =con
 Unlike =jj= itself, =consult-jj= doesn't make any distinction between commands like =bookmark set= vs. =create= vs. =move=. =consult-jj-bookmark-set= provides the same functionality as all of those since the minibuffer menu lets you either select an existing bookmark that's present in the minibuffer, or input a new bookmark.
 
 Run =M-x consult-jj-bookmark-delete= to pick a bookmark, or use the Embark action =k= on a bookmark or =b k= on a commit with a bookmark. To set a bookmark, use =b= on a bookmark target or =b s= on a commit target.
+
+Run =M-x consult-jj-bookmark-push= to choose a bookmark to push, or press =p= in the Embark action map for a bookmark. Both use Jujutsu's configured push remote.
 
 The simplest way to push a commit is to call =consult-jj-modified-files=, scroll to the commit you want to push, then call =embark-act= then hit =p= to push that commit. If the commit has a bookmark, it will push that bookmark. If the commit doesn't have a bookmark, it will prompt with =consult-jj-boomkark-set= then push that bookmark. This will also prompt you to describe the commit if it isn't described.
 

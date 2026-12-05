@@ -12,3 +12,4 @@ Skip any of the below steps that were already clear from the user's prompt
 3. Clarify how the command will function with multiple-targets
 4. Clarify potential customizable variables the command should have
 5. Implement the command only once all of the above points are extremely clear. Search through the repo first to adhere to existing paradigms in the repo.
+6. Add a sensible default keybinding for the command in README.org
