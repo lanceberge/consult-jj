@@ -30,6 +30,11 @@
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
     (define-key map (kbd "r") #'consult-jj-restore)
+    (define-key map (kbd "cf") #'consult-jj-conflicted-files)
+    (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
+    (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
+    (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj modified-file candidates.")
 
@@ -38,6 +43,9 @@
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
     (define-key map (kbd "r") #'consult-jj-restore)
+    (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
+    (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj modified-hunk candidates.")
 
@@ -58,8 +66,28 @@
     (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "s") #'consult-jj-commit-squash)
     (define-key map (kbd "d") #'consult-jj-diff)
+    (define-key map (kbd "cf") #'consult-jj-conflicted-files)
+    (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
+    (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
+    (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj commit candidates.")
+
+(defvar consult-jj-conflicted-file-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "h" #'consult-jj-conflicted-hunks)
+    (define-key map "u" #'consult-jj-conflict-accept-upper)
+    (define-key map "l" #'consult-jj-conflict-accept-lower)
+    (define-key map "r" #'consult-jj-conflict-restore)
+    map))
+
+(defvar consult-jj-conflicted-hunk-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "u" #'consult-jj-conflict-accept-upper)
+    (define-key map "l" #'consult-jj-conflict-accept-lower)
+    (define-key map "r" #'consult-jj-conflict-restore)
+    map))
 
 (defvar consult-jj-file-history-entry-map
   (let ((map (make-sparse-keymap)))
@@ -151,6 +179,14 @@
     map)
   "Embark become map for consult-jj discovery commands.")
 
+(defvar consult-jj-conflict-become-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map consult-jj-embark-become-map)
+    (define-key map (kbd "c c") #'consult-jj-conflicted-commits)
+    (define-key map (kbd "c f") #'consult-jj-conflicted-files)
+    (define-key map (kbd "c h") #'consult-jj-conflicted-hunks)
+    map))
+
 (defvar consult-jj-embark-log-become-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "l") #'consult-jj-log)
@@ -171,6 +207,8 @@
   '((consult-jj-modified-file consult-jj-modified-file-map embark-file-map)
     (consult-jj-modified-hunk consult-jj-modified-hunk-map embark-general-map)
     (consult-jj-commit consult-jj-commit-map embark-general-map)
+    (consult-jj-conflicted-file consult-jj-conflicted-file-map embark-general-map)
+    (consult-jj-conflicted-hunk consult-jj-conflicted-hunk-map embark-general-map)
     (consult-jj-file-history-entry
      consult-jj-file-history-entry-map embark-general-map)
     (consult-jj-bookmark consult-jj-bookmark-map embark-general-map)
@@ -185,6 +223,11 @@
 (defconst consult-jj-embark--multitarget-actions
   '(consult-jj-rebase
     consult-jj-modified-hunks
+    consult-jj-conflicted-files
+    consult-jj-conflicted-hunks
+    consult-jj-conflict-accept-upper
+    consult-jj-conflict-accept-lower
+    consult-jj-conflict-restore
     consult-jj-split
     consult-jj-squash
     consult-jj-restore
@@ -231,7 +274,12 @@
   "Default actions supplied for consult-jj target categories.")
 
 (defconst consult-jj-embark--around-action-hooks
-  '((consult-jj-modified-hunks . consult-jj-embark--file-hunks)
+  '((consult-jj-conflicted-files . consult-jj-embark--single-commit-target)
+    (consult-jj-conflicted-hunks . consult-jj-embark--conflicted-hunks)
+    (consult-jj-conflict-accept-upper . consult-jj-conflict--embark-targets)
+    (consult-jj-conflict-accept-lower . consult-jj-conflict--embark-targets)
+    (consult-jj-conflict-restore . consult-jj-conflict--embark-targets)
+    (consult-jj-modified-hunks . consult-jj-embark--file-hunks)
     (consult-jj-split . consult-jj-embark--change-targets)
     (consult-jj-squash . consult-jj-embark--change-targets)
     (consult-jj-restore . consult-jj-embark--change-targets)
@@ -353,18 +401,13 @@
         (push installed embark-default-action-overrides)
         (push (copy-tree installed)
               consult-jj-embark--installed-default-actions))))
-  (unless (memq 'consult-jj-embark-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-become-map
-          consult-jj-embark--installed-become-keymaps))
-  (unless (memq 'consult-jj-embark-log-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-log-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-log-become-map
-          consult-jj-embark--installed-become-keymaps))
-  (unless (memq 'consult-jj-embark-op-log-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-op-log-become-map embark-become-keymaps)
-    (push 'consult-jj-embark-op-log-become-map
-          consult-jj-embark--installed-become-keymaps))
+  (dolist (map '(consult-jj-embark-become-map
+                 consult-jj-embark-log-become-map
+                 consult-jj-embark-op-log-become-map
+                 consult-jj-conflict-become-map))
+    (unless (memq map embark-become-keymaps)
+      (push map embark-become-keymaps)
+      (push map consult-jj-embark--installed-become-keymaps)))
   (unless (memq #'consult-jj-embark--clear-selection
                 consult-jj-candidate-session-refreshed-hook)
     (add-hook 'consult-jj-candidate-session-refreshed-hook
@@ -407,6 +450,19 @@
         consult-jj-embark--installed-around-action-entries nil
         consult-jj-embark--installed-refresh-hook nil
         consult-jj-embark--installed-become-keymaps nil))
+
+(cl-defun consult-jj-embark--conflicted-hunks (&rest args &key type &allow-other-keys)
+  (if (eq type 'consult-jj-commit)
+      (apply #'consult-jj-embark--single-commit-target args)
+    (apply #'consult-jj-conflict--embark-targets args)))
+
+(cl-defun consult-jj-conflict--embark-targets
+    (&rest args &key run type candidates target &allow-other-keys)
+  (let ((property (if (eq type 'consult-jj-modified-hunk) 'consult-jj-hunk type)))
+    (apply run (plist-put (copy-sequence args) :candidates
+                          (mapcar (lambda (row) (or (get-text-property 0 property row)
+                                                    (user-error "Missing structured conflict target")))
+                                  (or candidates (list target)))))))
 
 (defun consult-jj-embark--clear-selection ()
   "Clear Embark selections owned by the refreshed minibuffer."
@@ -787,6 +843,12 @@ separate positional arguments."
     (consult-jj-view-diff-in-revision
      (consult-jj--commit-id (consult-jj-file-history-entry-commit entry))
      (consult-jj-file-history-entry-file entry))))
+
+(defun consult-jj-embark-unload-function ()
+  (when consult-jj-embark-mode (consult-jj-embark-mode -1))
+  nil)
+
+(when consult-jj-embark-mode (consult-jj-embark--enable))
 
 (provide 'consult-jj-embark)
 ;;; consult-jj-embark.el ends here

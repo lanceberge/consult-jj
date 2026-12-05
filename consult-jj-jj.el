@@ -95,10 +95,14 @@ These references have the special remote name `git' and are displayed with an
    "\",\\\"parent\\\":\", json(" commit
    ".contained_in(\"@-\")), \"}\")"))
 
+(defvar consult-jj-jj--hunk-snapshots (make-hash-table :test #'eq :weakness 'key))
+
 (defconst consult-jj-jj--modified-changes-template
   (concat
    "concat("
-   "\"{\\\"conflicts\\\":\","
+   "\"{\\\"commit_id\\\":\", json(self.commit_id()),"
+   "\",\\\"change_id\\\":\", json(self.change_id()),"
+   "\",\\\"conflicts\\\":\","
    "json(self.conflicted_files().map(|entry| entry.path())),"
    "\",\\\"files\\\":[\","
    "self.diff().files().map(|entry| concat("
@@ -359,11 +363,13 @@ SOURCE-REV defaults to the working-copy commit `@'."
              (substring output 0 separator)
              :object-type 'alist :array-type 'list
              :null-object nil :false-object nil))
+           (snapshot (list (file-truename root) (alist-get 'commit_id metadata) (alist-get 'change_id metadata)))
            (conflicted-paths (alist-get 'conflicts metadata))
            (file-statuses (alist-get 'files metadata))
            (diff (substring output (1+ separator)))
            (hunks (consult-jj-diff-parse-diff diff root source-rev)))
       (dolist (hunk hunks)
+        (puthash hunk snapshot consult-jj-jj--hunk-snapshots)
         (setf
          (consult-jj-hunk-conflicted-p hunk)
          (and

@@ -149,6 +149,7 @@ integration extensions can use it to clear package-specific selection state."
 (require 'consult-jj-git)
 (require 'consult-jj-session)
 (require 'consult-jj-log)
+(require 'consult-jj-conflict)
 (require 'consult-jj-tag)
 (require 'consult-jj-revision)
 (require 'consult-jj-op-log)
@@ -990,13 +991,6 @@ prompt for a source commit and browse the files introduced by that commit."
   (if (equal current-prefix-arg '(4))
       (consult-jj-modified-files-in-commit nil initial-narrow)
     (consult-jj--browse-modified-files (consult-jj--root) "@" initial-narrow)))
-
-;;;###autoload
-(defun consult-jj-conflicted-files ()
-  "Open `consult-jj-modified-files' narrowed to conflicted files.
-With a universal prefix, prompt for a source commit."
-  (interactive)
-  (consult-jj-modified-files ?c))
 
 (defun consult-jj--browse-modified-files (root source-rev &optional initial-narrow)
   "Browse files modified by SOURCE-REV under ROOT with INITIAL-NARROW active."

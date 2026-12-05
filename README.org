@@ -88,6 +88,9 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ("C-c jbl" . #'consult-jj-boomkark)
   ("C-c jgr" . #'consult-jj-git-remote)
 
+  ("C-c jch" . #'consult-jj-conflicted-hunks)
+  ("C-c jcf" . #'consult-jj-conflicted-files)
+
   ;; alternate keybindings to replace vc defaults
   (:map ctl-x-map ;; C-x
         ("v=" . #'consult-jj-modified-hunks)
@@ -172,6 +175,25 @@ Alternative, run =consult-jj-merge= for non-embark usage.
 Run =consult-jj-diff= and provide the two revisions you'd like to diff. Narrow to commits, bookmarks, or tags with c, b, or t. From this minibuffer menu, you may =embark-act= to revert the diff, show the hunks of the diff in a minibuffer, or show the diff in a =diff-mode= buffer (C-h after =embark-act= to view options).
 
 You can also run =consult-jj-diff= via =embark-act= then hitting d on a revision from the =consult-jj-log= or =consult-jj-revision= minibuffer menus. It also works via =embark-act-all= with two selected revisions.
+
+** Resolving Conflicts
+
+To address conflicts in your working copy, run =consult-jj-conflicted-files= or =consult-jj-conflicted-hunks=.
+Then, =embark-act= on those and hit:
+
+| Key | Description                             |
+|-----+-----------------------------------------|
+| u   | Accept the upper region of the conflict |
+| l   | Accept the lower region of the conflict |
+| r   | Restore a previous resolution decision  |
+
+*** Conflicts in previous commits
+
+=consult-jj= enables you to resolve conflicts in previous commits without =jj edit= or =jj squash=-ing those commits (if the conflict can be resolved properly by only accepting upper vs. lower regions from the conflict).
+
+You can see conflicted commits by running =consult-jj-log= and using the Marginalia annotations to guide you, by narrowing with =c SPC= to only conflicted commits, or by running =consult-jj-conflicted-commits=.
+
+From =consult-jj-log==, you can hit =cl= to accept all lower regions in conflicts, or =cu= for upper. Though you will generally want a mix of accepting lower vs. upper regions. In this case, you can hit =ch= or =cf= to view modified hunks or files, then on those via =u=, =l=, and =r= as described above.
 
 ** Interacting With Bookmarks, Pushing Changes
 
