@@ -52,6 +52,14 @@ the hunk's worktree location temporarily.  The `none' style disables preview."
   :type 'boolean
   :group 'consult-jj)
 
+(defcustom consult-jj-commit-squash-description-style 'prompt
+  "How `consult-jj-commit-squash' chooses the destination description."
+  :type '(choice (const :tag "Prompt for ambiguous descriptions" prompt)
+                 (const :tag "Combine descriptions" combined)
+                 (const :tag "Use destination description" use-destination-description)
+                 (const :tag "Edit combined description" edit))
+  :group 'consult-jj)
+
 (defcustom consult-jj-squash-immutable-policy 'prompt
   "How `consult-jj-squash' handles an immutable commit.
 The value `prompt' requests confirmation, `ignore' allows the rewrite without
@@ -1156,10 +1164,8 @@ immutable."
 SOURCE may be one structured commit candidate or revision string, or a list of
 them.  DESTINATION may be a structured commit candidate or revision string.
 DESCRIPTION-POLICY may be `combine', `destination', or the exact description
-string to use.  With one source and a nil policy, resolve unambiguous
-descriptions automatically and ask about two non-empty descriptions.  With
-multiple sources and a nil policy, keep the destination description.  ROOT is
-the repository root."
+string to use.  When nil, use `consult-jj-commit-squash-description-style'.
+ROOT is the repository root."
   (interactive)
   (unless (memq consult-jj-squash-immutable-policy '(prompt ignore refuse))
     (user-error "consult-jj: Invalid immutable policy `%s'"
@@ -1188,8 +1194,6 @@ the repository root."
                   (consult-jj-read-commit
                    commits "Squash destination: ")))
         (when destination
-          (when (and (cdr source) (null description-policy))
-            (setq description-policy 'destination))
           (setq description-policy
                 (consult-jj--resolve-squash-description
                  source destination description-policy root))
@@ -1269,48 +1273,52 @@ When IGNORE-IMMUTABLE is non-nil, permit rewriting an immutable source."
      (t
       (funcall operation operation-targets root source-rev)))))
 
-(defun consult-jj--resolve-squash-description
-    (source destination policy root)
-  "Resolve POLICY for squashing SOURCE targets into DESTINATION under ROOT."
-  (pcase policy
-    ((pred stringp) policy)
-    ('destination 'destination)
-    ((or 'combine 'nil)
-     (let* ((sources (if (listp source) source (list source)))
-            (source-descriptions
-             (mapcar
-              (lambda (commit)
-                (consult-jj--commit-description commit root))
-              sources))
-            (source-description (car source-descriptions))
-            (destination-description
-             (consult-jj--commit-description destination root))
-            (combined
-             (string-join
-              (cl-remove-if #'string-empty-p
-                            (cons destination-description
-                                  source-descriptions))
-              "\n\n")))
-       (if (eq policy 'combine)
-           combined
-         (cond
-          ((string-empty-p source-description) 'destination)
-          ((string-empty-p destination-description) source-description)
-          (t
-           (pcase
-               (completing-read
-                "Squash description: "
-                '("Combine descriptions"
-                  "Use destination description"
-                  "Edit combined description")
-                nil t nil nil "Combine descriptions")
-             ("Combine descriptions" combined)
-             ("Use destination description" 'destination)
-             ("Edit combined description"
-              (read-string "Combined description: " combined))))))))
-    (_
-     (user-error "consult-jj: Invalid squash description policy `%s'"
-                 policy))))
+(defun consult-jj--resolve-squash-description (sources destination policy root)
+  "Resolve POLICY for squashing SOURCES into DESTINATION under ROOT."
+  (let ((style (pcase policy
+                 ('nil consult-jj-commit-squash-description-style)
+                 ('combine 'combined)
+                 ('destination 'use-destination-description)
+                 ((pred stringp) nil)
+                 (_ (user-error "consult-jj: Invalid squash description policy `%s'"
+                                policy)))))
+    (cond
+     ((stringp policy) policy)
+     ((or (eq style 'use-destination-description)
+          (and (eq style 'prompt) (cdr sources)))
+      'destination)
+     ((memq style '(prompt combined edit))
+      (let* ((destination-description
+              (consult-jj--commit-description destination root))
+             (source-descriptions
+              (mapcar (lambda (commit) (consult-jj--commit-description commit root))
+                      sources))
+             (combined
+              (string-join (cl-remove-if #'string-empty-p
+                                         (cons destination-description source-descriptions))
+                           "\n\n")))
+        (when (eq style 'prompt)
+          (setq style (consult-jj--prompt-squash-description-style
+                       (car source-descriptions) destination-description)))
+        (pcase style
+          ('combined combined)
+          ('use-destination-description 'destination)
+          ('edit (read-string "Combined description: " combined)))))
+     (t (user-error "consult-jj: Invalid squash description style `%s'" style)))))
+
+(defun consult-jj--prompt-squash-description-style
+    (source-description destination-description)
+  (cond
+   ((string-empty-p source-description) 'use-destination-description)
+   ((string-empty-p destination-description) 'combined)
+   (t
+    (pcase (completing-read "Squash description: "
+                            '("Combine descriptions" "Use destination description"
+                              "Edit combined description")
+                            nil t nil nil "Combine descriptions")
+      ("Combine descriptions" 'combined)
+      ("Use destination description" 'use-destination-description)
+      ("Edit combined description" 'edit)))))
 
 (defun consult-jj--commit-description (commit root)
   "Return COMMIT's complete description under ROOT."
