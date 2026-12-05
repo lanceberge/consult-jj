@@ -159,7 +159,11 @@ flowchart BT
 
 ** Merging Commits
 
-To merge commits, =embark-select= each commit you want to merge, =embark-act-all=, then hit =n=.
+To merge commits, =embark-select= each commit you want to merge from the =consult-jj-revision= or =consult-jj-log=
+minibuffer menus. Then, =embark-act-all=, then hit =n= to create a new commit
+on top of selected revisions (equivalent to merging).
+
+Alternative, run =consult-jj-merge= for non-embark usage.
 
 ** Diffing Changes
 
