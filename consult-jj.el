@@ -238,6 +238,27 @@ Jujutsu configuration."
   nil)
 
 ;;;###autoload
+(defun consult-jj-bookmark-push (&optional bookmarks)
+  "Push BOOKMARKS to Jujutsu's default push remote.
+BOOKMARKS may be a local bookmark object or a list of them.  When
+omitted, prompt for one local bookmark."
+  (interactive)
+  (let* ((root (consult-jj--root))
+         (bookmarks (or bookmarks
+                        (consult-jj-read-bookmark
+                         (seq-remove #'consult-jj-bookmark-remote
+                                     (consult-jj-bookmark--collect root))
+                         "Push bookmark: "))))
+    (when bookmarks
+      (apply #'consult-jj-jj--run root "git" "push"
+             (cl-loop for bookmark in (ensure-list bookmarks)
+                      when (consult-jj-bookmark-remote bookmark)
+                      do (user-error "Select a local bookmark to push")
+                      append (list "-b" (consult-jj-bookmark-name bookmark))))
+      (consult-jj-git-remote--changed root)
+      (message "Pushed to remote"))))
+
+;;;###autoload
 (defun consult-jj-bookmark-delete (&optional target)
   "Delete a bookmark selected interactively or carried by TARGET.
 TARGET can be a bookmark, its exact revision name, or a commit.  If several
