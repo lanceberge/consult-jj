@@ -30,8 +30,6 @@
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
     (define-key map (kbd "r") #'consult-jj-restore)
-    (define-key map (kbd "a") #'consult-jj-absorb)
-    (define-key map (kbd "e") #'consult-jj-ediff)
     map)
   "Embark action map for consult-jj modified-file candidates.")
 
@@ -40,8 +38,6 @@
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
     (define-key map (kbd "r") #'consult-jj-restore)
-    (define-key map (kbd "a") #'consult-jj-absorb)
-    (define-key map (kbd "e") #'consult-jj-ediff)
     map)
   "Embark action map for consult-jj modified-hunk candidates.")
 
@@ -58,12 +54,9 @@
     (define-key map (kbd "p") #'consult-jj-git-push)
     (define-key map (kbd "N") #'consult-jj-new-dwim)
     (define-key map (kbd "n") #'consult-jj-new)
+    (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "s") #'consult-jj-commit-squash)
-    (define-key map (kbd "C-d") #'consult-jj-diff)
-    (define-key map (kbd "d") #'consult-jj-commit-diff)
-    (define-key map (kbd "E") #'consult-jj-commit-ediff)
-    (define-key map (kbd "v") #'consult-jj-commit-revert)
-    (define-key map (kbd "l") #'consult-jj-commit-evolution-log)
+    (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj commit candidates.")
 
@@ -82,12 +75,14 @@
     (define-key map (kbd "p") #'consult-jj-bookmark-push)
     (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "n") #'consult-jj-new-onto)
+    (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj bookmark candidates.")
 
 (defvar consult-jj-tag-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj tag candidates.")
@@ -192,12 +187,10 @@
     consult-jj-split
     consult-jj-squash
     consult-jj-restore
-    consult-jj-absorb
     consult-jj-diff
     consult-jj-diff-show
     consult-jj-diff-hunks
     consult-jj-diff-revert
-    consult-jj-ediff
     consult-jj-modified-files-in-commit
     consult-jj-modified-hunks-in-commit
     consult-jj-commit-squash
@@ -216,6 +209,7 @@
     consult-jj-git-push
     consult-jj-new-dwim
     consult-jj-new
+    consult-jj-merge
     consult-jj-op-diff
     consult-jj-workspace-forget
     consult-jj-workspace-update-stale)
@@ -239,12 +233,10 @@
     (consult-jj-split . consult-jj-embark--change-targets)
     (consult-jj-squash . consult-jj-embark--change-targets)
     (consult-jj-restore . consult-jj-embark--change-targets)
-    (consult-jj-absorb . consult-jj-embark--change-targets)
     (consult-jj-diff . consult-jj-embark--diff-revisions)
     (consult-jj-diff-show . consult-jj-embark--diff-targets)
     (consult-jj-diff-hunks . consult-jj-embark--diff-targets)
     (consult-jj-diff-revert . consult-jj-embark--diff-targets)
-    (consult-jj-ediff . consult-jj-embark--change-targets)
     (consult-jj-visit-hunk . consult-jj-embark--hunk-target)
     (consult-jj-default-log-visit . consult-jj-embark--commit-id-target)
     (consult-jj-modified-files-in-commit
@@ -255,6 +247,7 @@
     (consult-jj-new-dwim . consult-jj-embark--revision-targets)
     (consult-jj-new . consult-jj-embark--revision-targets)
     (consult-jj-new-onto . consult-jj-embark--revision-targets)
+    (consult-jj-merge . consult-jj-embark--revision-targets)
     (consult-jj-commit-abandon . consult-jj-embark--commit-target)
     (consult-jj-commit-describe . consult-jj-embark--commit-target)
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
@@ -273,10 +266,6 @@
     (consult-jj-git-remote-remove . consult-jj-embark--remote-targets)
     (consult-jj-edit . consult-jj-embark--revision-target)
     (consult-jj-commit-squash . consult-jj-embark--commit-targets)
-    (consult-jj-commit-diff . consult-jj-embark--commit-target)
-    (consult-jj-commit-ediff . consult-jj-embark--commit-target)
-    (consult-jj-commit-revert . consult-jj-embark--commit-target)
-    (consult-jj-commit-evolution-log . consult-jj-embark--commit-target)
     (consult-jj-op-diff . consult-jj-embark--operation-diff-targets)
     (consult-jj-op-revert . consult-jj-embark--operation-target)
     (consult-jj-op-restore . consult-jj-embark--operation-target)

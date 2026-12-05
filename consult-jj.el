@@ -518,7 +518,7 @@ the repository root."
                    (append (when ignore-immutable '("--ignore-immutable"))
                            (list "edit" revision-id)))
             (run-hooks 'consult-jj-commit-modified-hook)))))
-  nil))
+    nil))
 
 ;;;###autoload
 (defun consult-jj-commit-describe (&optional commit description)
@@ -711,6 +711,68 @@ make the new commit the working-copy commit."
   (consult-jj--new-with-placement
    targets 'onto description no-edit root))
 
+(defvar consult-jj-merge-minibuffer-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "M-RET") #'consult-jj-merge-finish)
+    map))
+
+(define-minor-mode consult-jj-merge-minibuffer-mode
+  "Enable the finish binding while selecting additional merge parents."
+  :keymap consult-jj-merge-minibuffer-mode-map)
+
+;;;###autoload
+(defun consult-jj-merge (&optional targets multiple root)
+  "Create a merge by running jj new on `TARGETS'. Through an interactive call, prompt for two revisions.
+If you want to merge more than two revisions, run with universal prefix. This will prompt for revisions
+to be merged until `consult-jj-merge-finish' is called (default is M-RET in `consult-jj-merge-minibuffer-mode').
+This will terminate the merge on the selected revision in the minibuffer.
+
+If called through `embark-act', prompt for a second revision. If called through `embark-act-all' with 2+
+revisions, create a new commit on top of all of them."
+  (interactive (list nil current-prefix-arg))
+  (unless (proper-list-p targets)
+    (user-error "consult-jj: Merge targets must be a list of revisions"))
+  (setq root (or root (consult-jj--root)))
+  (unless (cdr targets)
+    (let ((enable-recursive-minibuffers t))
+      (setq targets (consult-jj--read-merge-parents (car targets) multiple root))))
+  (when targets
+    (consult-jj-new-onto targets nil nil root)))
+
+(defun consult-jj-merge-finish ()
+  "Accept the current merge parent and finish selecting parents."
+  (interactive)
+  (unless consult-jj-merge-minibuffer-mode
+    (user-error "No merge parent selection in progress"))
+  (call-interactively
+   (let ((consult-jj-merge-minibuffer-mode nil))
+     (key-binding (kbd "RET")))))
+
+(defun consult-jj--read-merge-parents (first multiple root)
+  (when-let* ((first (or first
+                         (consult-jj-read-revision "First merge parent: " root))))
+    (if (not multiple)
+        (when-let* ((second
+                     (consult-jj-read-revision "Second merge parent: " root)))
+          (list first second))
+      (let ((parents (list first))
+            (prompt (substitute-command-keys
+                     (concat "\\<consult-jj-merge-minibuffer-mode-map>"
+                             "Next merge parent (\\[consult-jj-merge-finish] to finish): ")))
+            finished)
+        (cl-loop
+         for parent = (minibuffer-with-setup-hook
+                          (lambda ()
+                            (consult-jj-merge-minibuffer-mode 1)
+                            (add-hook
+                             'minibuffer-exit-hook
+                             (lambda ()
+                               (setq finished (eq this-command #'consult-jj-merge-finish)))
+                             nil t))
+                        (consult-jj-read-revision prompt root))
+         while parent do (push parent parents)
+         when finished return (nreverse parents))))))
+
 ;;;###autoload
 (defun consult-jj-rebase (&optional source destination root selection arrangement)
   "Rebase SOURCE relative to DESTINATION using SELECTION and chosen placement.
@@ -727,8 +789,8 @@ or `each'; when nil, choose it through a transient."
          (and (equal current-prefix-arg '(4)) 'source)))
   (consult-jj--validate-rebase-selection selection)
   (when-let* ((targets
-              (consult-jj--read-rebase-targets
-               source destination root "Rebase destination: ")))
+               (consult-jj--read-rebase-targets
+                source destination root "Rebase destination: ")))
     (if (consult-jj--multiple-rebase-sources-p (car targets))
         (apply #'consult-jj--choose-rebase-arrangement
                (append targets (list nil arrangement)))
@@ -931,7 +993,7 @@ With a universal prefix, prompt for a source commit."
                         :require-match t
                         :sort nil
                         :narrow '(:keys ((?c . "Conflicted"))
-                                  :predicate consult-jj--conflicted-file-candidate-p)
+                                        :predicate consult-jj--conflicted-file-candidate-p)
                         :initial-narrow initial-narrow
                         :lookup #'consult-jj--lookup-modified-file
                         :state
@@ -1003,32 +1065,32 @@ prompt for a source commit and browse the hunks introduced by that commit."
       (message "No supported modified hunks found."))
      (t
       (when-let* ((selected
-                  (consult--read
-                   (consult-jj--live-candidate-collection
-                    candidates root 'modified-hunk nil
-                    #'consult-jj--collect-session-modified-files
-                    (lambda (files root)
-                      (setq candidates
-                            (consult-jj--present-session-hunks
-                             (if paths
-                                 (cl-remove-if-not
-                                  (lambda (file)
-                                    (member (consult-jj--modified-file-path file)
-                                            paths))
-                                  files)
-                               files)
-                             root)))
-                    source-rev)
-                   :prompt "Modified hunks: "
-                   :async-wrap #'consult-jj--async-wrap
-                   :category 'consult-jj-modified-hunk
-                   :require-match t
-                   :sort nil
-                   :lookup #'consult-jj--lookup-hunk
-                   :history '(:input consult--line-history)
-                   :state
-                   (consult-jj--modified-hunk-preview-state
-                    (lambda () candidates) root source-rev))))
+                   (consult--read
+                    (consult-jj--live-candidate-collection
+                     candidates root 'modified-hunk nil
+                     #'consult-jj--collect-session-modified-files
+                     (lambda (files root)
+                       (setq candidates
+                             (consult-jj--present-session-hunks
+                              (if paths
+                                  (cl-remove-if-not
+                                   (lambda (file)
+                                     (member (consult-jj--modified-file-path file)
+                                             paths))
+                                   files)
+                                files)
+                              root)))
+                     source-rev)
+                    :prompt "Modified hunks: "
+                    :async-wrap #'consult-jj--async-wrap
+                    :category 'consult-jj-modified-hunk
+                    :require-match t
+                    :sort nil
+                    :lookup #'consult-jj--lookup-hunk
+                    :history '(:input consult--line-history)
+                    :state
+                    (consult-jj--modified-hunk-preview-state
+                     (lambda () candidates) root source-rev))))
         (consult-jj-visit-hunk selected root))))))
 
 ;;;###autoload
@@ -1150,12 +1212,12 @@ immutable."
               destination-id root nil source-rev)))
          (lambda ()
            (if (eq kind 'hunk)
-             (consult-jj-jj--squash-hunks
-              targets destination-id root t source-rev)
+               (consult-jj-jj--squash-hunks
+                targets destination-id root t source-rev)
              (consult-jj-jj--squash-files
               (mapcar #'consult-jj--modified-file-path targets)
               destination-id root t source-rev))))))
-  nil))
+    nil))
 
 ;;;###autoload
 (defun consult-jj-commit-squash
@@ -1248,7 +1310,7 @@ allowing immutable rewrites."
             operation))))
     (when (and (eq consult-jj-restore-immutable-policy 'prompt)
                (eq result 'immutable)
-                 (consult-jj--confirm-ignore-immutable))
+               (consult-jj--confirm-ignore-immutable))
       (setq result (funcall ignore-operation)))
     (unless (eq result 'immutable)
       (run-hooks 'consult-jj-commit-modified-hook))))
@@ -1359,13 +1421,13 @@ controls rewriting an immutable source."
          (consult-jj--commit-modified-root root))
     (cl-labels
         ((split
-          (ignore-immutable)
-          (if (eq kind 'hunk)
-              (consult-jj-jj--split-hunks
-               targets final-description root source-rev ignore-immutable)
-            (consult-jj-jj--split-files
-             (mapcar #'consult-jj--modified-file-path targets)
-             final-description root source-rev ignore-immutable))))
+           (ignore-immutable)
+           (if (eq kind 'hunk)
+               (consult-jj-jj--split-hunks
+                targets final-description root source-rev ignore-immutable)
+             (consult-jj-jj--split-files
+              (mapcar #'consult-jj--modified-file-path targets)
+              final-description root source-rev ignore-immutable))))
       (let ((result
              (split (eq consult-jj-split-immutable-policy 'ignore))))
         (when (and (eq consult-jj-split-immutable-policy 'prompt)
@@ -1432,9 +1494,9 @@ controls rewriting an immutable source."
     (source destination placement root)
   "Duplicate SOURCE relative to DESTINATION using PLACEMENT under ROOT."
   (when-let* ((targets
-              (consult-jj--read-duplicate-targets
-               source destination root
-               (format "Duplicate %s: " placement))))
+               (consult-jj--read-duplicate-targets
+                source destination root
+                (format "Duplicate %s: " placement))))
     (pcase-let ((`(,source ,destination ,root) targets))
       (consult-jj--perform-duplicate
        source destination placement root)))
@@ -1517,8 +1579,8 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
   "Rebase SOURCE at DESTINATION using PLACEMENT and SELECTION under ROOT."
   (consult-jj--validate-rebase-selection selection)
   (when-let* ((targets
-              (consult-jj--read-rebase-targets
-               source destination root (format "Rebase %s: " placement))))
+               (consult-jj--read-rebase-targets
+                source destination root (format "Rebase %s: " placement))))
     (pcase-let ((`(,source ,destination ,root) targets))
       (cond
        ((consult-jj--multiple-rebase-sources-p source)
@@ -1528,13 +1590,13 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
           (consult-jj--choose-rebase-arrangement
            source destination root placement nil)))
        (selection
-          (let ((consult-jj--commit-modified-root
-                 (file-name-as-directory (expand-file-name root))))
-            (consult-jj-jj--rebase
-             (consult-jj--revision-id source)
-             (consult-jj--revision-id destination)
-             placement root selection)
-            (run-hooks 'consult-jj-commit-modified-hook)))
+        (let ((consult-jj--commit-modified-root
+               (file-name-as-directory (expand-file-name root))))
+          (consult-jj-jj--rebase
+           (consult-jj--revision-id source)
+           (consult-jj--revision-id destination)
+           placement root selection)
+          (run-hooks 'consult-jj-commit-modified-hook)))
        (t
         (consult-jj--rebase-selection
          source destination root placement)))))
@@ -2031,10 +2093,10 @@ that preview is unavailable."
 (defun consult-jj--hunk-location (hunk candidates)
   "Return HUNK's preview marker from CANDIDATES, or nil."
   (when-let* ((candidate
-              (cl-find-if
-               (lambda (item)
-                 (eq (get-text-property 0 'consult-jj-hunk item) hunk))
-               candidates)))
+               (cl-find-if
+                (lambda (item)
+                  (eq (get-text-property 0 'consult-jj-hunk item) hunk))
+                candidates)))
     (car (consult--get-location candidate))))
 
 (defun consult-jj-visit-hunk (hunk &optional root)
@@ -2056,11 +2118,11 @@ When ROOT is nil, resolve it through `consult-jj--root'."
           (goto-char (point-min))
           (forward-line (1- line)))))
      ((and absolute (file-readable-p absolute))
-        (progn
-          (find-file absolute)
-          (widen)
-          (goto-char (point-min))
-          (forward-line (1- line))))
+      (progn
+        (find-file absolute)
+        (widen)
+        (goto-char (point-min))
+        (forward-line (1- line))))
      (t
       (message "consult-jj: `%s' is not available in the worktree"
                (or path "unknown path"))))))
