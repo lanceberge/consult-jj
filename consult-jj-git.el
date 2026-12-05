@@ -21,6 +21,17 @@
 
 (defvar consult-jj--commit-modified-root)
 
+(defcustom consult-jj-git-init-prompt-directory t
+  "Whether to prompt for a directory in `consult-jj-git-init'.
+When nil, initialize the current buffer's `default-directory'."
+  :type 'boolean
+  :group 'consult-jj)
+
+(defcustom consult-jj-git-init-hook nil
+  "Hook run after `consult-jj-git-init' succeeds, in the initialized directory."
+  :type 'hook
+  :group 'consult-jj)
+
 (defcustom consult-jj-git-clone-dir "~/"
   "Initial parent directory offered by `consult-jj-git-clone'."
   :type 'directory
@@ -32,6 +43,18 @@ The command runs with `default-directory' set to the cloned repository.
 When nil, do not run a command after cloning."
   :type '(choice (const :tag "None" nil) function)
   :group 'consult-jj)
+
+;;;###autoload
+(defun consult-jj-git-init ()
+  "Initialize a Git-backed Jujutsu repository.
+See `consult-jj-git-init-prompt-directory' and `consult-jj-git-init-hook'."
+  (interactive)
+  (let* ((directory (if consult-jj-git-init-prompt-directory
+                        (read-directory-name "Initialize repository in: " nil nil t)
+                      default-directory))
+         (default-directory (file-name-as-directory (expand-file-name directory))))
+    (consult-jj-jj--run default-directory "git" "init")
+    (run-hooks 'consult-jj-git-init-hook)))
 
 ;;;###autoload
 (defun consult-jj-git-clone (&optional url parent-directory)
