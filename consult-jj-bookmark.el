@@ -32,20 +32,30 @@ REMOTE-REFS lists the present remote copies of a local bookmark."
   conflicted-p
   tracked-p
   absent-p
-  remote-refs)
+  remote-refs
+  tracking-refs
+  tracking-ahead-count
+  tracking-behind-count
+  working-copy-behind-count)
+
+(defvar consult-jj-bookmark-collected-hook nil)
 
 (defun consult-jj-bookmark--associate-remotes (bookmarks)
   "Attach same-name remote refs to local BOOKMARKS and return BOOKMARKS."
   (let ((by-name (make-hash-table :test #'equal)))
     (dolist (ref bookmarks)
-      (when (and (consult-jj-bookmark-remote ref)
-                 (not (equal (consult-jj-bookmark-remote ref) "git"))
-                 (not (consult-jj-bookmark-absent-p ref)))
+      (when (consult-jj-bookmark-remote ref)
         (push ref (gethash (consult-jj-bookmark-name ref) by-name))))
     (dolist (ref bookmarks bookmarks)
       (unless (consult-jj-bookmark-remote ref)
-        (setf (consult-jj-bookmark-remote-refs ref)
-              (reverse (gethash (consult-jj-bookmark-name ref) by-name)))))))
+        (let ((remotes (reverse (gethash (consult-jj-bookmark-name ref) by-name))))
+          (setf (consult-jj-bookmark-tracking-refs ref)
+                (cl-remove-if-not #'consult-jj-bookmark-tracked-p remotes)
+                (consult-jj-bookmark-remote-refs ref)
+                (cl-remove-if (lambda (remote)
+                                (or (equal (consult-jj-bookmark-remote remote) "git")
+                                    (consult-jj-bookmark-absent-p remote)))
+                              remotes)))))))
 
 (defcustom consult-jj-bookmark-function #'consult-jj-collect-bookmarks
   "Function used by `consult-jj-bookmark' to collect bookmark candidates.

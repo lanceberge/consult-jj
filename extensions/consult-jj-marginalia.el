@@ -48,6 +48,13 @@ completion candidate.  It returns one styled string, or nil to omit the field."
   :type '(repeat function)
   :group 'consult-jj)
 
+(defcustom consult-jj-marginalia-bookmark-annotations
+  '(consult-jj-marginalia-bookmark-change-identity
+    consult-jj-marginalia-bookmark-target-state
+    consult-jj-marginalia-bookmark-tracking
+    consult-jj-marginalia-bookmark-target-description)
+  "" :type '(repeat function) :group 'consult-jj)
+
 (defcustom consult-jj-marginalia-tag-annotations
   '(consult-jj-marginalia-tag-change-identity
     consult-jj-marginalia-tag-target-state
@@ -71,6 +78,7 @@ completion candidate.  It returns one styled string, or nil to omit the field."
   "" :type '(repeat function) :group 'consult-jj)
 
 (defvar consult-jj-marginalia--remote-annotations nil)
+(defvar consult-jj-marginalia--bookmark-annotations nil)
 
 (defvar consult-jj-marginalia--saved-entries nil
   "Marginalia annotator registry saved before enabling the integration.")
@@ -184,9 +192,9 @@ CANDIDATE is the original completion display string."
   "Return COMMIT's captured local and non-redundant remote bookmarks.
 CANDIDATE is the original completion display string."
   (when-let* ((bookmarks
-              (append
-               (consult-jj-commit-bookmarks commit)
-               (consult-jj-commit-remote-bookmarks commit))))
+               (append
+                (consult-jj-commit-bookmarks commit)
+                (consult-jj-commit-remote-bookmarks commit))))
     (propertize
      (string-join bookmarks " ")
      'face 'marginalia-value)))
@@ -203,7 +211,7 @@ CANDIDATE is the original completion display string."
   "Return every workspace whose working-copy commit is COMMIT.
 CANDIDATE is the original completion display string."
   (when-let* ((workspaces
-              (consult-jj-commit-working-copy-workspaces commit)))
+               (consult-jj-commit-working-copy-workspaces commit)))
     (propertize
      (string-join
       (mapcar (lambda (workspace) (concat workspace "@")) workspaces)
@@ -214,12 +222,12 @@ CANDIDATE is the original completion display string."
   "Return COMMIT's captured divergent, empty, and conflicted state.
 CANDIDATE is the original completion display string."
   (when-let* ((states
-              (delq
-               nil
-               (list
-                (and (consult-jj-commit-divergent-p commit) "divergent")
-                (and (consult-jj-commit-empty-p commit) "empty")
-                (and (consult-jj-commit-conflicted-p commit) "conflicted")))))
+               (delq
+                nil
+                (list
+                 (and (consult-jj-commit-divergent-p commit) "divergent")
+                 (and (consult-jj-commit-empty-p commit) "empty")
+                 (and (consult-jj-commit-conflicted-p commit) "conflicted")))))
     (propertize
      (string-join states " ")
      'face 'marginalia-modified)))
@@ -230,9 +238,9 @@ CANDIDATE is the original completion display string."
   (let ((name (consult-jj-commit-author-name commit))
         (email (consult-jj-commit-author-email commit)))
     (when-let* ((display
-                (cond
-                 ((and name (not (string-empty-p name))) name)
-                 ((and email (not (string-empty-p email))) email))))
+                 (cond
+                  ((and name (not (string-empty-p name))) name)
+                  ((and email (not (string-empty-p email))) email))))
       (propertize
        display
        'face 'marginalia-documentation
@@ -254,6 +262,76 @@ CANDIDATE is the original completion display string."
   (when-let* ((commit-id (consult-jj-commit-short-commit-id commit)))
     (propertize commit-id 'face 'marginalia-value)))
 
+(defun consult-jj-marginalia-bookmark-change-identity (bookmark _candidate)
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (let ((identity (consult-jj--commit-revision-identity commit)))
+      (unless (string-empty-p identity) identity))))
+
+(defun consult-jj-marginalia-bookmark-target-state (bookmark _candidate)
+  (when-let* ((state (cond ((consult-jj-bookmark-conflicted-p bookmark)
+                            "bookmark conflict")
+                           ((consult-jj-bookmark-absent-p bookmark)
+                            (if (consult-jj-bookmark-remote bookmark)
+                                "unpushed"
+                              "deleted locally")))))
+    (propertize state 'face 'marginalia-modified)))
+
+(defun consult-jj-marginalia-bookmark-tracking (bookmark _candidate)
+  (unless (or (consult-jj-bookmark-conflicted-p bookmark)
+              (consult-jj-bookmark-absent-p bookmark))
+    (when-let* ((status
+                 (cond
+                  ((consult-jj-bookmark-remote bookmark)
+                   (if (consult-jj-bookmark-tracked-p bookmark)
+                       (consult-jj-marginalia--tracking-status bookmark nil)
+                     "untracked"))
+                  ((consult-jj-bookmark-tracking-refs bookmark)
+                   (mapconcat (lambda (ref)
+                                (consult-jj-marginalia--tracking-status ref t))
+                              (consult-jj-bookmark-tracking-refs bookmark) " · ")))))
+      (propertize status 'face 'marginalia-value))))
+
+(defun consult-jj-marginalia--tracking-status (ref local-row)
+  (let* ((remote-ahead (consult-jj-bookmark-tracking-ahead-count ref))
+         (remote-behind (consult-jj-bookmark-tracking-behind-count ref))
+         (ahead (consult-jj-marginalia--tracking-count
+                 (if local-row remote-behind remote-ahead)))
+         (behind (consult-jj-marginalia--tracking-count
+                  (if local-row remote-ahead remote-behind)))
+         (peer (if local-row (consult-jj-bookmark-remote ref)
+                 (consult-jj-bookmark-name ref))))
+    (cond ((and ahead behind) (format "%s ahead, %s behind %s" ahead behind peer))
+          (ahead (format "%s ahead of %s" ahead peer))
+          (behind (format "%s behind %s" behind peer))
+          (local-row (concat "tracks " peer))
+          (t "tracked"))))
+
+(defun consult-jj-marginalia--tracking-count (bounds)
+  (pcase bounds
+    (`(,lower ,upper)
+     (cond ((not (equal lower upper)) (format "%d+" lower))
+           ((> lower 0) (number-to-string lower))))))
+
+(defun consult-jj-marginalia-bookmark-working-copy-distance (bookmark _candidate)
+  (when-let* ((count (consult-jj-bookmark-working-copy-behind-count bookmark))
+              ((> count 0)))
+    (propertize (format "%d behind @" count) 'face 'marginalia-number)))
+
+(defun consult-jj-marginalia-bookmark-target-description (bookmark _candidate)
+  (consult-jj-marginalia--target-description (consult-jj-bookmark-target-commit bookmark)))
+
+(defun consult-jj-marginalia-bookmark-commit-id (bookmark candidate)
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-marginalia-commit-id commit candidate)))
+
+(defun consult-jj-marginalia-bookmark-author (bookmark candidate)
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-marginalia-commit-author commit candidate)))
+
+(defun consult-jj-marginalia-bookmark-timestamp (bookmark candidate)
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-marginalia-commit-timestamp commit candidate)))
+
 (defun consult-jj-marginalia-tag-change-identity (tag _candidate)
   "Return TAG's target change identity, or nil.
 CANDIDATE is the original completion display string."
@@ -274,14 +352,11 @@ CANDIDATE is the original completion display string."
 (defun consult-jj-marginalia-tag-target-description (tag _candidate)
   "Return the first line of TAG's captured target description, or nil.
 CANDIDATE is the original completion display string."
-  (when-let* ((commit (consult-jj-tag-target-commit tag))
-              (description (consult-jj-commit-description commit)))
-    (let ((first-line (car (split-string description "\n"))))
-      (propertize
-       (if (string-empty-p (or first-line ""))
-           "(no description set)"
-         first-line)
-       'face 'marginalia-documentation))))
+  (consult-jj-marginalia--target-description (consult-jj-tag-target-commit tag)))
+
+(defun consult-jj-marginalia--target-description (commit)
+  (when (and commit (consult-jj-commit-description commit))
+    (propertize (consult-jj-log--description commit) 'face 'marginalia-documentation)))
 
 (defun consult-jj-marginalia-tag-commit-id (tag candidate)
   "Return TAG's captured target commit ID, or nil.
@@ -308,9 +383,9 @@ CANDIDATE is the original completion display string."
 
 (defun consult-jj-marginalia--enable ()
   "Install Marginalia annotators for consult-jj candidate categories."
-  (setq consult-jj-marginalia--saved-entries
-        marginalia-annotators
-        consult-jj-marginalia--installed-p t
+  (unless consult-jj-marginalia--installed-p
+    (setq consult-jj-marginalia--saved-entries marginalia-annotators))
+  (setq consult-jj-marginalia--installed-p t
         consult-jj-marginalia--remote-annotations
         (copy-sequence consult-jj-marginalia-remote-annotations)
         consult-jj-marginalia--file-annotations
@@ -319,10 +394,14 @@ CANDIDATE is the original completion display string."
         (copy-sequence consult-jj-marginalia-hunk-annotations)
         consult-jj-marginalia--commit-annotations
         (copy-sequence consult-jj-marginalia-commit-annotations)
+        consult-jj-marginalia--bookmark-annotations
+        (copy-sequence consult-jj-marginalia-bookmark-annotations)
         consult-jj-marginalia--tag-annotations
         (copy-sequence consult-jj-marginalia-tag-annotations)
         consult-jj-marginalia--workspace-annotations
         (copy-sequence consult-jj-marginalia-workspace-annotations))
+  (add-hook 'consult-jj-bookmark-collected-hook
+            #'consult-jj-marginalia--collect-bookmark-distances)
   (setq marginalia-annotators
         (consult-jj-marginalia--replace-annotator
          'consult-jj-modified-file
@@ -341,6 +420,10 @@ CANDIDATE is the original completion display string."
          #'consult-jj-marginalia--annotate-file-history-entry))
   (setq marginalia-annotators
         (consult-jj-marginalia--replace-annotator
+         'consult-jj-bookmark
+         #'consult-jj-marginalia--annotate-bookmark))
+  (setq marginalia-annotators
+        (consult-jj-marginalia--replace-annotator
          'consult-jj-tag
          #'consult-jj-marginalia--annotate-tag))
   (setq marginalia-annotators
@@ -357,12 +440,15 @@ CANDIDATE is the original completion display string."
   (when consult-jj-marginalia--installed-p
     (setq marginalia-annotators
           consult-jj-marginalia--saved-entries))
+  (remove-hook 'consult-jj-bookmark-collected-hook
+               #'consult-jj-marginalia--collect-bookmark-distances)
   (setq consult-jj-marginalia--saved-entries nil
         consult-jj-marginalia--installed-p nil
         consult-jj-marginalia--remote-annotations nil
         consult-jj-marginalia--file-annotations nil
         consult-jj-marginalia--hunk-annotations nil
         consult-jj-marginalia--commit-annotations nil
+        consult-jj-marginalia--bookmark-annotations nil
         consult-jj-marginalia--tag-annotations nil
         consult-jj-marginalia--workspace-annotations nil))
 
@@ -392,10 +478,20 @@ CANDIDATE is the original completion display string."
 (defun consult-jj-marginalia--annotate-file-history-entry (candidate)
   "Annotate CANDIDATE using its entry's Commit fields on one line."
   (when-let* ((entry
-              (get-text-property 0 'consult-jj-file-history-entry candidate)))
+               (get-text-property 0 'consult-jj-file-history-entry candidate)))
     (consult-jj-marginalia--annotation
      (consult-jj-file-history-entry-commit entry)
      candidate consult-jj-marginalia--commit-annotations)))
+
+(defun consult-jj-marginalia--annotate-bookmark (candidate)
+  (consult-jj-marginalia--annotation
+   (get-text-property 0 'consult-jj-bookmark candidate)
+   candidate consult-jj-marginalia--bookmark-annotations))
+
+(defun consult-jj-marginalia--collect-bookmark-distances (bookmarks root)
+  (when (memq #'consult-jj-marginalia-bookmark-working-copy-distance
+              consult-jj-marginalia--bookmark-annotations)
+    (consult-jj-jj--collect-bookmark-working-copy-distances bookmarks root)))
 
 (defun consult-jj-marginalia--annotate-tag (candidate)
   "Annotate tag CANDIDATE using the captured field functions."
