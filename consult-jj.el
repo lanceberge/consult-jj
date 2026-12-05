@@ -52,6 +52,11 @@ the hunk's worktree location temporarily.  The `none' style disables preview."
   :type 'boolean
   :group 'consult-jj)
 
+(defcustom consult-jj-commit-revert-confirm t
+  "Whether to confirm the selected commits and destination before reverting."
+  :type 'boolean
+  :group 'consult-jj)
+
 (defcustom consult-jj-commit-squash-description-style 'prompt
   "How `consult-jj-commit-squash' chooses the destination description."
   :type '(choice (const :tag "Prompt for ambiguous descriptions" prompt)
@@ -493,6 +498,43 @@ the repository root."
         (setq root (file-name-as-directory (expand-file-name root)))
         (let ((consult-jj--commit-modified-root root))
           (consult-jj--complete-abandon commit-id root)))))
+  nil)
+
+;;;###autoload
+(defun consult-jj-commit-revert (&optional sources destination root)
+  "Create new commits reversing SOURCES on top of DESTINATION in ROOT.
+SOURCES accepts one commit or revision string, or a list of them.
+Interactively, read one source.  DESTINATION defaults to `@'; a prefix
+argument reads another revision.  Supplying both arguments skips prompts.
+See `consult-jj-commit-revert-confirm' and `consult-jj-commit-modified-hook'."
+  (interactive)
+  (let* ((root (file-name-as-directory (expand-file-name (or root (consult-jj--root)))))
+         (default-directory root)
+         (enable-recursive-minibuffers t)
+         (confirm (and consult-jj-commit-revert-confirm
+                       (not (and sources destination)))))
+    (when-let* ((sources (or sources
+                             (consult-jj-read-commit
+                              (funcall consult-jj-log-function root 'default)
+                              "Commit to revert: ")))
+                (revisions (mapcar #'consult-jj--commit-id (ensure-list sources)))
+                (destination (or destination
+                                 (if current-prefix-arg
+                                     (consult-jj-read-revision "Revert onto: " root)
+                                   "@")))
+                (onto (consult-jj--revision-id destination)))
+      (when (or (not confirm)
+                (y-or-n-p
+                 (if (cdr revisions)
+                     (format "Revert %d commits? " (length revisions))
+                   (format "Revert commit %s? " (car revisions)))))
+        (let ((output (apply #'consult-jj-jj--run root "revert" "--onto" onto
+                             (cl-loop for rev in revisions
+                                      append (list "--revision" rev)))))
+          (unless (string-match-p "^No revisions to revert\\.$" output)
+            (let ((consult-jj--commit-modified-root root))
+              (run-hooks 'consult-jj-commit-modified-hook)))
+          (message "%s" (string-trim output))))))
   nil)
 
 ;;;###autoload
