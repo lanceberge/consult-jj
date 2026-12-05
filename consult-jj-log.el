@@ -102,6 +102,8 @@ dynamically bound to the repository root while the function runs."
 (defvar consult-jj--last-log-tier nil
   "Most recent revset tier used by a commit-log session.")
 
+(defvar consult-jj-commit-two-line-candidate-hook nil)
+
 (defvar consult-jj-log-minibuffer-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "M-+") #'consult-jj-log-expand)
@@ -338,7 +340,9 @@ repository in `default-directory'."
        0 (1- (length candidate))
        (list 'display two-line-display
              'consult-jj-two-line-display two-line-display)
-       candidate))
+       candidate)
+      (run-hook-with-args 'consult-jj-commit-two-line-candidate-hook
+                          commit candidate))
     candidate))
 
 (defun consult-jj-log--description (commit)

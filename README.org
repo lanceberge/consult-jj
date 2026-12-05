@@ -167,7 +167,9 @@ Alternative, run =consult-jj-merge= for non-embark usage.
 
 ** Diffing Changes
 
-Run =consult-jj-diff= and provide the two revisions you'd like to diff. Narrow to commits, bookmarks, or tags with c, b, or t. From this minibuffer menu, you may =embark-act= to revert the diff, show the hunks of the diff in a minibuffer, or show the diff in a =diff-mode= buffer.
+Run =consult-jj-diff= and provide the two revisions you'd like to diff. Narrow to commits, bookmarks, or tags with c, b, or t. From this minibuffer menu, you may =embark-act= to revert the diff, show the hunks of the diff in a minibuffer, or show the diff in a =diff-mode= buffer (C-h after =embark-act= to view options).
+
+You can also run =consult-jj-diff= via =embark-act= then hitting d on a revision from the =consult-jj-log= or =consult-jj-revision= minibuffer menus. It also works via =embark-act-all= with two selected revisions.
 
 ** Interacting With Bookmarks, Pushing Changes
 
