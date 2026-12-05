@@ -936,7 +936,7 @@ With a universal prefix, prompt for a source commit."
                      (consult-jj-modified-file-before-path selected))))
             (if (equal source-rev "@")
                 (find-file (expand-file-name path root))
-              (consult-jj-view-file-in-revision source-rev path))))))))
+              (consult-jj-show-file-in-revision source-rev path))))))))
 
 ;;;###autoload
 (defun consult-jj-modified-hunks-in-commit (&optional commit)
@@ -1050,7 +1050,7 @@ Interactively, read either missing value from the current project."
              diff consult-jj-hunk-diff-buffer-name root)))))))
 
 ;;;###autoload
-(defun consult-jj-view-file-in-revision (&optional revision file)
+(defun consult-jj-show-file-in-revision (&optional revision file)
   "Display FILE's complete contents at REVISION in a read-only buffer.
 Interactively, read either missing value from the current project."
   (interactive)
@@ -1063,11 +1063,10 @@ Interactively, read either missing value from the current project."
       (setq file
             (or file (consult-jj--read-file-at-revision revision root)))
       (when file
-        (consult-jj--display-revision-file
-         (consult-jj-jj--run
-          root "--ignore-working-copy"
-          "file" "show" "--revision" revision "--" file)
-         root)))))
+        (let ((buffer (consult-jj--revision-file-buffer
+                       revision file root consult-jj-view-file-buffer-name)))
+          (display-buffer buffer)
+          buffer)))))
 
 ;;;###autoload
 (cl-defun consult-jj-restore (targets &key source-rev root)
@@ -1799,35 +1798,6 @@ SOURCE-REV identify the source used by content previews."
     (style
      (user-error "consult-jj: Invalid modified-file preview style `%s'" style))))
 
-(defun consult-jj--revision-file-preview-state (root source-rev)
-  "Return a transient file-content preview state for SOURCE-REV under ROOT."
-  (let ((preview (consult--buffer-preview))
-        buffer)
-    (lambda (action file)
-      (when (and (eq action 'preview) file)
-        (unless (buffer-live-p buffer)
-          (setq buffer (generate-new-buffer " *consult-jj-revision-preview*")))
-        (let ((path
-               (if (consult-jj-modified-file-p file)
-                   (or (consult-jj-modified-file-after-path file)
-                       (consult-jj-modified-file-before-path file))
-                 file)))
-          (with-current-buffer buffer
-            (let ((inhibit-read-only t))
-              (erase-buffer)
-              (insert
-               (consult-jj-jj--run
-                root "--ignore-working-copy"
-                "file" "show" "--revision" source-rev "--" path)))
-            (setq default-directory root)
-            (fundamental-mode)
-            (view-mode 1)
-            (goto-char (point-min)))))
-      (funcall preview action
-               (and (eq action 'preview) file buffer))
-      (when (and (memq action '(exit return)) (buffer-live-p buffer))
-        (kill-buffer buffer)))))
-
 (defun consult-jj--modified-hunk-preview-state (candidates root source-rev)
   "Return the configured modified-hunk preview state for CANDIDATES.
 ROOT and SOURCE-REV identify the source used by content previews."
@@ -1839,37 +1809,10 @@ ROOT and SOURCE-REV identify the source used by content previews."
     ('visit
      (if (equal source-rev "@")
          (consult-jj--hunk-state candidates)
-       (consult-jj--revision-hunk-preview-state root source-rev)))
+       (consult-jj--revision-file-preview-state root source-rev)))
     ('none nil)
     (style
      (user-error "consult-jj: Invalid modified-hunk preview style `%s'" style))))
-
-(defun consult-jj--revision-hunk-preview-state (root source-rev)
-  "Return a source-revision content preview for hunks under ROOT."
-  (let ((preview (consult--buffer-preview))
-        buffer)
-    (lambda (action hunk)
-      (when (and (eq action 'preview) hunk)
-        (unless (buffer-live-p buffer)
-          (setq buffer (generate-new-buffer " *consult-jj-revision-preview*")))
-        (let ((path (consult-jj-hunk-preview-path hunk))
-              (line (max 1 (consult-jj-hunk-first-changed-line hunk))))
-          (with-current-buffer buffer
-            (let ((inhibit-read-only t))
-              (erase-buffer)
-              (insert
-               (consult-jj-jj--run
-                root "--ignore-working-copy"
-                "file" "show" "--revision" source-rev "--" path)))
-            (setq default-directory root)
-            (fundamental-mode)
-            (view-mode 1)
-            (goto-char (point-min))
-            (forward-line (1- line)))))
-      (funcall preview action
-               (and (eq action 'preview) hunk buffer))
-      (when (and (memq action '(exit return)) (buffer-live-p buffer))
-        (kill-buffer buffer)))))
 
 (defun consult-jj--diff-preview-state (render buffer-name)
   "Return a transient diff preview state using RENDER and BUFFER-NAME.
@@ -1895,20 +1838,6 @@ RENDER receives the typed candidate and returns Git-format diff text."
     (display-buffer buffer)
     buffer))
 
-(defun consult-jj--display-revision-file (contents root)
-  "Display revision file CONTENTS read-only under ROOT."
-  (let ((buffer (get-buffer-create consult-jj-view-file-buffer-name)))
-    (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert contents))
-      (setq default-directory (file-name-as-directory root))
-      (fundamental-mode)
-      (view-mode 1)
-      (goto-char (point-min)))
-    (display-buffer buffer)
-    buffer))
-
 (defun consult-jj--read-file-at-revision (revision root)
   "Read one file from REVISION's tree under ROOT."
   (let ((files
@@ -1918,9 +1847,56 @@ RENDER receives the typed candidate and returns Git-format diff text."
            "file" "list" "--revision" revision)
           "\n" t)))
     (if files
-        (completing-read "File at revision: " files nil t)
+        (consult--read files
+                       :prompt "File at revision: "
+                       :require-match t
+                       :category 'consult-jj-revision-file
+                       :state (consult-jj--revision-file-preview-state
+                               root revision))
       (message "No files found at revision `%s'." revision)
       nil)))
+
+(defun consult-jj--revision-file-preview-state (root source-rev)
+  "Return a transient file-content preview state for SOURCE-REV under ROOT."
+  (let ((preview (consult--buffer-preview))
+        buffer)
+    (lambda (action candidate)
+      (when (and (eq action 'preview) candidate)
+        (unless (buffer-live-p buffer)
+          (setq buffer (generate-new-buffer " *consult-jj-revision-preview*")))
+        (let ((path (cond ((consult-jj-modified-file-p candidate)
+                           (consult-jj--modified-file-path candidate))
+                          ((consult-jj-hunk-p candidate)
+                           (consult-jj-hunk-preview-path candidate))
+                          (t candidate))))
+          (consult-jj--revision-file-buffer source-rev path root buffer))
+        (when (consult-jj-hunk-p candidate)
+          (let ((line (consult-jj-hunk-first-changed-line candidate)))
+            (with-current-buffer buffer
+              (forward-line (max 0 (1- line)))))))
+      (funcall preview action
+               (and (eq action 'preview) candidate buffer))
+      (when (and (memq action '(exit return)) (buffer-live-p buffer))
+        (kill-buffer buffer)))))
+
+(defun consult-jj--revision-file-buffer (revision file root buffer)
+  (let ((contents (consult-jj-jj--run
+                   root "--ignore-working-copy"
+                   "file" "show" "--revision" revision "--" file)))
+    (with-current-buffer (get-buffer-create buffer)
+      (fundamental-mode)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert contents))
+      (setq default-directory (file-name-as-directory root))
+      (set-buffer-modified-p nil)
+      (let ((buffer-file-name (expand-file-name file root)))
+        (set-auto-mode))
+      (font-lock-mode 1)
+      (font-lock-ensure)
+      (view-mode 1)
+      (goto-char (point-min))
+      (current-buffer))))
 
 (defun consult-jj--read-modified-file-at-revision (revision root)
   "Read one file modified by REVISION under ROOT."
@@ -2066,7 +2042,7 @@ When ROOT is nil, resolve it through `consult-jj--root'."
     (cond
      ((and path (not (equal source-rev "@")))
       (when-let* ((buffer
-                   (consult-jj-view-file-in-revision source-rev path)))
+                   (consult-jj-show-file-in-revision source-rev path)))
         (with-current-buffer buffer
           (widen)
           (goto-char (point-min))

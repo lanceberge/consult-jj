@@ -1,4 +1,4 @@
-Read [[file:docs/terminology.org][terminology]] and [[file:docs/prds/][PRDs]]
+Read [[file:docs/terminology.org][terminology]] and [[file:docs/rfcs/][RFCs]]
 
 Prefer to work on existing, unassigned issues in the github issue tracker. Small bug fixes are otherwise welcome but large features are not.
 
