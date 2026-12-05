@@ -55,11 +55,11 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   :vc (:url "https://github.com/lanceberge/consult-jj"
        :lisp-dir "extensions"))
   :bind
-  ("C-c ju" . #'consult-jj-undo)
-  ("C-c jr" . #'consult-jj-redo)
+  ("C-c j/" . #'consult-jj-undo)
+  ("C-c j_" . #'consult-jj-redo)
 
-  ("C-c jf" . #'consult-jj-git-fetch)
-  ("C-c jp" . #'consult-jj-git-push)
+  ("C-c jgf" . #'consult-jj-git-fetch)
+  ("C-c jgp" . #'consult-jj-git-push)
 
   ("C-c jT" . #'consult-jj-timemachine)
 
@@ -73,20 +73,33 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 
   ("C-c jn" . #'consult-jj-new-dwim) ;; creates a new commit on top of @
 
+  ("C-c jcf" . #'consult-jj-modified-files-in-commit)
+  ("C-c jrf" . #'consult-jj-show-file-in-revision)
+
+  ;; core minibuffer menus. Run embark-act then C-h in them to discover embark actions
+  ("C-c jl" . #'consult-jj-log
+  ("C-c jf" . #'consult-jj-modified-files)
+  ("C-c jh" . #'consult-jj-modified-hunks)
   ("C-c jt" . #'consult-jj-tag)
   ("C-c jo" . #'consult-jj-op-log)
-  ("C-c jl" . #'consult-jj-revision)
+  ("C-c jrl" . #'consult-jj-revision)
+  ("C-c jbl" . #'consult-jj-boomkark)
+  ("C-c jgr" . #'consult-jj-git-remote)
 
-  ("C-c jcf" . #'consult-jj-modified-files-in-commit)
-
-  ("C-c jrf" . #'consult-jj-show-file-in-revision)
-  (:map ctl-x-map
+  ;; alternate keybindings to replace vc defaults
+  (:map ctl-x-map ;; C-x
         ("v=" . #'consult-jj-modified-hunks)
         ("vf" . #'consult-jj-modified-files)
         ("vl" . #'consult-jj-log))
   :config
+  ;; highly-recommended
   (require 'consult-jj-embark)
   (consult-jj-embark-mode 1)
+
+  ;; enable annotations for marginalia users
+  (require 'consult-jj-marginalia)
+  (consult-jj-marginalia-mode 1)
+
   ;; two-line mode displays the consult-jj-log menu with each item occupying two lines instead of one.
   ;; This enables the log graph glyphs to be displayed the same as `jj log' does by default -- using two lines.
   (consult-jj-two-line-mode))
