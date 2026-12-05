@@ -14,6 +14,7 @@
 (require 'consult-jj-session)
 
 (autoload 'consult-jj-bookmark "consult-jj" nil t)
+(autoload 'consult-jj-git-fetch "consult-jj-git" nil t)
 
 (cl-defstruct (consult-jj-git-remote
                (:constructor consult-jj-git-remote-create)
@@ -23,7 +24,7 @@
 (defcustom consult-jj-git-remote-function #'consult-jj-collect-git-remotes
   "" :type 'function :group 'consult-jj)
 
-(defcustom consult-jj-git-remote-select-command #'consult-jj-bookmark
+(defcustom consult-jj-git-remote-select-command #'consult-jj-git-fetch
   "" :type 'function :group 'consult-jj)
 
 (defcustom consult-jj-git-remote-preview-style 'bookmarks
@@ -40,14 +41,14 @@
 ;;;###autoload
 (defun consult-jj-git-remote ()
   (interactive)
-  (when-let* ((remote (consult-jj-read-git-remote)))
-    (consult-jj-git-remote-select remote)))
+  (consult-jj-git-remote-select (consult-jj-read-git-remote)))
 
 ;;;###autoload
 (defun consult-jj-git-remote-select (remote)
   (interactive (list (consult-jj-read-git-remote)))
-  (let ((enable-recursive-minibuffers t))
-    (funcall consult-jj-git-remote-select-command remote)))
+  (when remote
+    (let ((enable-recursive-minibuffers t))
+      (funcall consult-jj-git-remote-select-command remote))))
 
 ;;;###autoload
 (defun consult-jj-git-remote-add (name url &optional push-url)
