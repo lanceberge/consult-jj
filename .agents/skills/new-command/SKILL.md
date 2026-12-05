@@ -3,7 +3,7 @@ name: new-command
 description: Create a new consult-jj command. Use when the user requests you to write a new command
 ---
 
-Read docs/prds/commands.org and docs/terminology.org.
+Read docs/rfcs/commands.org and docs/terminology.org.
 
 Skip any of the below steps that were already clear from the user's prompt
 
