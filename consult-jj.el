@@ -1023,7 +1023,8 @@ prompt for a source commit and browse the files introduced by that commit."
                          candidates root 'modified-file nil
                          #'consult-jj--collect-session-modified-files
                          #'consult-jj--present-session-files
-                         source-rev)
+                         source-rev
+                         (unless (equal source-rev "@") #'consult-jj--live-file-source))
                         :prompt "Modified files: "
                         :async-wrap #'consult-jj--async-wrap
                         :category 'consult-jj-modified-file
@@ -1038,12 +1039,11 @@ prompt for a source commit and browse the files introduced by that commit."
                          groups root source-rev)
                         :history 'file-name-history)))
         (when selected
-          (let ((path
-                 (or (consult-jj-modified-file-after-path selected)
-                     (consult-jj-modified-file-before-path selected))))
-            (if (equal source-rev "@")
+          (let ((path (consult-jj--modified-file-path selected))
+                (revision (consult-jj-modified-file-source-rev selected)))
+            (if (equal revision "@")
                 (find-file (expand-file-name path root))
-              (consult-jj-show-file-in-revision source-rev path))))))))
+              (consult-jj-show-file-in-revision revision path))))))))
 
 ;;;###autoload
 (defun consult-jj-modified-hunks-in-commit (&optional commit)
@@ -1117,7 +1117,8 @@ prompt for a source commit and browse the hunks introduced by that commit."
                                    files)
                                 files)
                               root)))
-                     source-rev)
+                     source-rev
+                     (unless (equal source-rev "@") #'consult-jj--live-file-source))
                     :prompt "Modified hunks: "
                     :async-wrap #'consult-jj--async-wrap
                     :category 'consult-jj-modified-hunk
@@ -1212,6 +1213,7 @@ Interactively, restore all modified hunks in the current project."
 SOURCE-REV names the commit that owns the selected changes and defaults to
 `@'.  DESTINATION is a separate Jujutsu revset; when it is nil, read it from
 the repository log.  ROOT defaults through `consult-jj--root'.
+If the selected destination has been rewritten, follow its unique visible successor.
 `consult-jj-squash-immutable-policy' controls rewrites when either commit is
 immutable."
   (interactive
@@ -1237,7 +1239,8 @@ immutable."
                   (consult-jj--commit-id selected)))))
     (when destination
       (let ((consult-jj--commit-modified-root root)
-            (destination-id (consult-jj--commit-id destination)))
+            (destination-id (consult-jj-jj--resolve-single-revision
+                             (consult-jj--commit-id destination) root t)))
         (consult-jj--complete-squash
          destination
          (lambda ()
@@ -1262,6 +1265,7 @@ immutable."
   "Squash whole changes from SOURCE into DESTINATION.
 SOURCE may be one structured commit candidate or revision string, or a list of
 them.  DESTINATION may be a structured commit candidate or revision string.
+If DESTINATION has been rewritten, follow its unique visible successor.
 DESCRIPTION-POLICY may be `combine', `destination', or the exact description
 string to use.  When nil, use `consult-jj-commit-squash-description-style'.
 ROOT is the repository root."
@@ -1270,13 +1274,11 @@ ROOT is the repository root."
     (user-error "consult-jj: Invalid immutable policy `%s'"
                 consult-jj-squash-immutable-policy))
   (setq root (or root (consult-jj--root)))
-  (let* ((default-directory root)
-         (commits
-          (and (or (null source) (null destination))
-               (funcall consult-jj-log-function root 'default))))
+  (let ((default-directory root))
     (setq source
           (or source
-              (consult-jj-read-commit commits "Commit to squash: ")))
+              (consult-jj-read-commit
+               (funcall consult-jj-log-function root 'default) "Commit to squash: ")))
     (when source
       (setq source (if (listp source) source (list source)))
       (let ((source-revset
@@ -1291,8 +1293,11 @@ ROOT is the repository root."
         (setq destination
               (or destination
                   (consult-jj-read-commit
-                   commits "Squash destination: ")))
+                   (funcall consult-jj-log-function root 'default) "Squash destination: ")))
         (when destination
+          (setq destination
+                (consult-jj-jj--resolve-single-revision
+                 (consult-jj--commit-id destination) root t))
           (setq description-policy
                 (consult-jj--resolve-squash-description
                  source destination description-policy root))
@@ -1302,14 +1307,10 @@ ROOT is the repository root."
              destination
              (lambda ()
                (consult-jj-jj--commit-squash
-                source-revset
-                (consult-jj--commit-id destination)
-                description-policy root))
+                source-revset destination description-policy root))
              (lambda ()
                (consult-jj-jj--commit-squash
-                source-revset
-                (consult-jj--commit-id destination)
-                description-policy root t))))))))
+                source-revset destination description-policy root t))))))))
   nil)
 
 (defun consult-jj--complete-squash (destination operation ignore-operation)
@@ -1785,14 +1786,11 @@ The result is either `file' or `hunk'."
 
 (defun consult-jj--collect-session-modified-files (root _tier source-rev)
   "Collect structured modified files from SOURCE-REV under ROOT."
-  (if (or (null source-rev) (equal source-rev "@"))
-      (consult-jj-collect-modified-files root source-rev)
-    (when-let* ((current
-                 (consult-jj-jj--rewritten-commit-id
-                  source-rev
-                  (consult-jj-jj--revision-change-id source-rev root)
-                  root t)))
-      (consult-jj-collect-modified-files root current))))
+  (consult-jj-collect-modified-files root source-rev))
+
+(defun consult-jj--live-file-source (revision root)
+  "Find the current version of a live file or hunk picker's REVISION in ROOT."
+  (consult-jj-jj--resolve-single-revision revision root 'if-unique))
 
 (defun consult-jj--modified-file-candidate (file root)
   "Present structured FILE relative to ROOT while retaining its model and path."
@@ -1964,19 +1962,24 @@ RENDER receives the typed candidate and returns Git-format diff text."
       nil)))
 
 (defun consult-jj--revision-file-preview-state (root source-rev)
-  "Return a transient file-content preview state for SOURCE-REV under ROOT."
+  "Preview each file or hunk at its own revision under ROOT.
+For plain file paths use SOURCE-REV."
   (let ((preview (consult--buffer-preview))
         buffer)
     (lambda (action candidate)
       (when (and (eq action 'preview) candidate)
         (unless (buffer-live-p buffer)
           (setq buffer (generate-new-buffer " *consult-jj-revision-preview*")))
-        (let ((path (cond ((consult-jj-modified-file-p candidate)
-                           (consult-jj--modified-file-path candidate))
-                          ((consult-jj-hunk-p candidate)
-                           (consult-jj-hunk-preview-path candidate))
-                          (t candidate))))
-          (consult-jj--revision-file-buffer source-rev path root buffer))
+        (pcase candidate
+          ((pred consult-jj-modified-file-p)
+           (consult-jj--revision-file-buffer
+            (consult-jj-modified-file-source-rev candidate)
+            (consult-jj--modified-file-path candidate) root buffer))
+          ((pred consult-jj-hunk-p)
+           (consult-jj--revision-file-buffer
+            (consult-jj-hunk-source-rev candidate)
+            (consult-jj-hunk-preview-path candidate) root buffer))
+          (path (consult-jj--revision-file-buffer source-rev path root buffer)))
         (when (consult-jj-hunk-p candidate)
           (let ((line (consult-jj-hunk-first-changed-line candidate)))
             (with-current-buffer buffer

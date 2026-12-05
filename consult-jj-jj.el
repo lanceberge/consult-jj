@@ -260,18 +260,26 @@ Return non-nil when Jujutsu reports an actual bookmark update."
   (consult-jj-jj--run
    root "log" "--no-graph" "--revision" revision "--template" "description"))
 
-(defun consult-jj-jj--resolve-single-revision (revision root)
-  "Resolve REVISION to exactly one full commit ID under ROOT."
-  (let ((commit-ids
+(defun consult-jj-jj--resolve-single-revision (revision root &optional follow-rewrites)
+  "Resolve REVISION to exactly one full commit ID under ROOT.
+With FOLLOW-REWRITES, resolve a hidden commit to its unique visible successor.
+If FOLLOW-REWRITES is `if-unique', return nil for a hidden commit without
+exactly one visible successor."
+  (let ((rows
          (split-string
           (consult-jj-jj--run
            root "log" "--no-graph" "--revision" revision
-           "--template" "commit_id ++ \"\\n\"")
+           "--template" (if follow-rewrites
+                            "commit_id ++ if(hidden, \" \" ++ change_id) ++ \"\\n\""
+                          "commit_id ++ \"\\n\""))
           "\n" t)))
-    (unless (= (length commit-ids) 1)
+    (unless (= (length rows) 1)
       (user-error "consult-jj: Expected one commit, revision `%s' resolved to %d"
-                  revision (length commit-ids)))
-    (car commit-ids)))
+                  revision (length rows)))
+    (pcase (split-string (car rows))
+      (`(,id ,change)
+       (consult-jj-jj--rewritten-commit-id id change root (eq follow-rewrites 'if-unique)))
+      (`(,id) id))))
 
 (defun consult-jj-jj--abandon (revision root &optional ignore-immutable)
   "Abandon REVISION under ROOT.
@@ -583,11 +591,11 @@ number of conflict paths introduced in DESTINATION or its descendants."
           :test #'equal))))))
 
 (defun consult-jj-jj--rewritten-commit-id (commit-id change-id root
-                                                    &optional allow-absent)
+                                                    &optional allow-unresolved)
   "Return the visible successor of COMMIT-ID in CHANGE-ID under ROOT.
 Inspect each currently visible version's evolution so divergent versions are
 not confused and change offsets need not remain stable across a rewrite.
-When ALLOW-ABSENT is non-nil, return nil if the change has no visible version."
+When ALLOW-UNRESOLVED is non-nil, return nil if there is no unique successor."
   (let* ((current-ids
           (split-string
            (consult-jj-jj--run
@@ -609,8 +617,10 @@ When ALLOW-ABSENT is non-nil, return nil if the change has no visible version."
            current-ids)))
     (cond
      ((and successors (null (cdr successors))) (car successors))
-     ((and allow-absent (null current-ids)) nil)
-     (t (error "consult-jj: Cannot identify rewritten commit %s" commit-id)))))
+     (allow-unresolved nil)
+     (successors
+      (user-error "Commit %s has multiple visible successors. Select a revision again" commit-id))
+     (t (user-error "Commit %s has no visible successor" commit-id)))))
 
 (defun consult-jj-jj--revision-change-id (revision root)
   "Return the full change ID for REVISION under ROOT."

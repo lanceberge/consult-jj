@@ -18,7 +18,7 @@
                (:constructor consult-jj--candidate-session-create)
                (:copier nil))
   "One active consult-jj candidate session."
-  root view tier source-rev buffer replace collect present)
+  root view tier source-rev resolve-source buffer replace collect present)
 
 (defvar consult-jj--candidate-sessions nil
   "Currently active consult-jj candidate sessions.")
@@ -28,6 +28,9 @@
 
 (defvar consult-jj--candidate-refresh-context nil
   "Shared mutable state for coalescing one semantic mutation's refresh.")
+
+(defvar-local consult-jj--pending-display-refresh nil
+  "Consult sink to refresh when this minibuffer resumes.")
 
 (defun consult-jj--register-candidate-session-adapter
     (view collect present &optional minibuffer-mode)
@@ -43,13 +46,15 @@
     (expand-file-name (project-root project))))
 
 (defun consult-jj--live-candidate-collection
-    (initial root view &optional tier collect present source-rev)
+    (initial root view &optional tier collect present source-rev resolve-source)
   "Return a live Consult collection for INITIAL candidates under ROOT.
 VIEW identifies the candidate presentation to refresh.  TIER, when
 non-nil, identifies the retained discovery tier.  SOURCE-REV retains modified
 target provenance and is nil for unrelated views.  COLLECT receives ROOT,
 TIER, and SOURCE-REV to refresh source objects.  PRESENT receives those
-objects and ROOT and returns completion candidates."
+objects and ROOT and returns completion candidates.  When RESOLVE-SOURCE is
+set, it takes SOURCE-REV and ROOT and returns the revision to retain for the
+next refresh.  A nil result clears the rows until the source can be resolved."
   (lambda (sink)
     (let ((candidates initial)
           (input "")
@@ -64,6 +69,7 @@ objects and ROOT and returns completion candidates."
                   :view view
                   :tier tier
                   :source-rev source-rev
+                  :resolve-source resolve-source
                   :buffer (current-buffer)
                   :collect collect
                   :present present
@@ -118,27 +124,21 @@ interfaces."
              (present
               (or (consult-jj--candidate-session-present session)
                   (cadr adapter)))
-             (key
-              (list
-               collect
-               (consult-jj--candidate-session-tier session)
-               (consult-jj--candidate-session-source-rev session)))
-             (cached (assoc key collected))
-             (objects
-              (if cached
-                  (cdr cached)
-                (let ((value
-                       (funcall
-                        collect
-                        root
-                        (consult-jj--candidate-session-tier session)
-                        (consult-jj--candidate-session-source-rev session))))
-                  (push (cons key value) collected)
-                  value)))
-             (candidates
-              (funcall
-               present
-               objects root)))
+             (resolve (consult-jj--candidate-session-resolve-source session))
+             (source (consult-jj--candidate-session-source-rev session))
+             (tier (consult-jj--candidate-session-tier session))
+             (key (list collect resolve tier source))
+             (batch
+              (or (cdr (assoc key collected))
+                  (let* ((revision (if resolve (funcall resolve source root) source))
+                         (objects (when (or revision (null resolve))
+                                    (funcall collect root tier revision)))
+                         (result (cons revision objects)))
+                    (push (cons key result) collected)
+                    result)))
+             (candidates (funcall present (cdr batch) root)))
+        (when (and resolve (car batch))
+          (setf (consult-jj--candidate-session-source-rev session) (car batch)))
         (with-current-buffer
             (consult-jj--candidate-session-buffer session)
           (funcall
@@ -160,7 +160,23 @@ interfaces."
   (when-let* ((matching
               (consult-jj--filter-live-candidates candidates input)))
     (funcall sink matching))
-  (funcall sink 'refresh))
+  (funcall sink 'refresh)
+  ;; Consult only refreshes the active minibuffer's completion UI.  A nested
+  ;; action may have replaced the parent's rows while its UI was suspended.
+  (when-let* ((window (active-minibuffer-window))
+              ((minibufferp))
+              ((not (eq (current-buffer) (window-buffer window)))))
+    (setq-local consult-jj--pending-display-refresh sink)
+    (add-hook 'post-command-hook #'consult-jj--refresh-resumed-minibuffer nil t)))
+
+(defun consult-jj--refresh-resumed-minibuffer ()
+  "Display the latest candidates when this minibuffer resumes."
+  (when-let* ((window (active-minibuffer-window))
+              ((eq (current-buffer) (window-buffer window))))
+    (remove-hook 'post-command-hook #'consult-jj--refresh-resumed-minibuffer t)
+    (let ((sink consult-jj--pending-display-refresh))
+      (setq consult-jj--pending-display-refresh nil)
+      (funcall sink 'refresh))))
 
 (defun consult-jj--filter-live-candidates (candidates input)
   "Return CANDIDATES matching Consult INPUT."
