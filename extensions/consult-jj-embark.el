@@ -46,6 +46,7 @@
     (define-key map (kbd "f") #'consult-jj-modified-files-in-commit)
     (define-key map (kbd "h") #'consult-jj-modified-hunks-in-commit)
     (define-key map (kbd "r") #'consult-jj-rebase)
+    (define-key map (kbd "v") #'consult-jj-commit-revert)
     (define-key map (kbd "a") #'consult-jj-commit-abandon)
     (define-key map (kbd "D") #'consult-jj-commit-describe)
     (define-key map (kbd "u") #'consult-jj-commit-duplicate)
@@ -193,6 +194,7 @@
     consult-jj-diff-revert
     consult-jj-modified-files-in-commit
     consult-jj-modified-hunks-in-commit
+    consult-jj-commit-revert
     consult-jj-commit-squash
     consult-jj-bookmark-move
     consult-jj-bookmark-advance
@@ -249,6 +251,7 @@
     (consult-jj-new-onto . consult-jj-embark--revision-targets)
     (consult-jj-merge . consult-jj-embark--revision-targets)
     (consult-jj-commit-abandon . consult-jj-embark--commit-target)
+    (consult-jj-commit-revert . consult-jj-embark--commit-targets)
     (consult-jj-commit-describe . consult-jj-embark--commit-target)
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
     (consult-jj-bookmark-move . consult-jj-embark--bookmark-move-source)
