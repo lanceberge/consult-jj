@@ -402,6 +402,8 @@ CANDIDATE is the original completion display string."
         (copy-sequence consult-jj-marginalia-workspace-annotations))
   (add-hook 'consult-jj-bookmark-collected-hook
             #'consult-jj-marginalia--collect-bookmark-distances)
+  (add-hook 'consult-jj-commit-two-line-candidate-hook
+            #'consult-jj-marginalia--enrich-two-line-commit)
   (setq marginalia-annotators
         (consult-jj-marginalia--replace-annotator
          'consult-jj-modified-file
@@ -442,6 +444,8 @@ CANDIDATE is the original completion display string."
           consult-jj-marginalia--saved-entries))
   (remove-hook 'consult-jj-bookmark-collected-hook
                #'consult-jj-marginalia--collect-bookmark-distances)
+  (remove-hook 'consult-jj-commit-two-line-candidate-hook
+               #'consult-jj-marginalia--enrich-two-line-commit)
   (setq consult-jj-marginalia--saved-entries nil
         consult-jj-marginalia--installed-p nil
         consult-jj-marginalia--remote-annotations nil
@@ -468,12 +472,10 @@ CANDIDATE is the original completion display string."
 
 (defun consult-jj-marginalia--annotate-commit (candidate)
   "Annotate commit CANDIDATE using the captured field functions."
-  (let ((commit (get-text-property 0 'consult-jj-commit candidate)))
-    (if consult-jj-commit-two-line-mode
-        (consult-jj-marginalia--enrich-two-line-commit
-         commit candidate)
-      (consult-jj-marginalia--annotation
-       commit candidate consult-jj-marginalia--commit-annotations))))
+  (unless (get-text-property 0 'consult-jj-two-line-display candidate)
+    (consult-jj-marginalia--annotation
+     (get-text-property 0 'consult-jj-commit candidate)
+     candidate consult-jj-marginalia--commit-annotations)))
 
 (defun consult-jj-marginalia--annotate-file-history-entry (candidate)
   "Annotate CANDIDATE using its entry's Commit fields on one line."
@@ -519,11 +521,10 @@ CANDIDATE is the original completion display string."
 
 (defun consult-jj-marginalia--enrich-two-line-commit (commit candidate)
   "Flow COMMIT fields into CANDIDATE's core-owned two-line presentation."
-  (when-let* ((commit commit)
-              (display
-               (or (get-text-property
-                    0 'consult-jj-two-line-display candidate)
-                   (get-text-property 0 'display candidate)))
+  (when-let* (marginalia-mode
+              ((eq (marginalia--annotator 'consult-jj-commit)
+                   #'consult-jj-marginalia--annotate-commit))
+              (display (get-text-property 0 'display candidate))
               (newline (string-match "\n" display))
               (fields
                (delq
@@ -542,8 +543,7 @@ CANDIDATE is the original completion display string."
       marginalia-separator
       (string-join fields marginalia-separator)
       (substring display newline))
-     candidate))
-  nil)
+     candidate)))
 
 (defun consult-jj-marginalia--annotation (object candidate functions)
   "Compose FUNCTIONS for OBJECT and original CANDIDATE as one annotation."
