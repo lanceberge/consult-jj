@@ -113,6 +113,9 @@ These references have the special remote name `git' and are displayed with an
    "concat("
    "\"{\\\"bookmark\\\":\", json(self),"
    "\",\\\"conflicted\\\":\", json(self.conflict()),"
+   "if(self.normal_target() && self.tracking_present(), concat("
+   "\",\\\"tracking_ahead_count\\\":\", json(self.tracking_ahead_count()),"
+   "\",\\\"tracking_behind_count\\\":\", json(self.tracking_behind_count()))),"
    "\",\\\"normal_target\\\":\","
    "if(self.normal_target(), "
    (consult-jj-jj--commit-record-template "self.normal_target()")
@@ -189,12 +192,28 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
                    "--quiet"
                    "--template" consult-jj-jj--bookmark-template)
                   "\n" t))))
-    (consult-jj-bookmark--associate-remotes
-     (if consult-jj-show-git-bookmarks
-         bookmarks
-       (cl-remove "git" bookmarks
-                  :key #'consult-jj-bookmark-remote
-                  :test #'equal)))))
+    (unless consult-jj-show-git-bookmarks
+      (setq bookmarks (cl-remove "git" bookmarks
+                                 :key #'consult-jj-bookmark-remote
+                                 :test #'equal)))
+    (consult-jj-bookmark--associate-remotes bookmarks)
+    (run-hook-with-args 'consult-jj-bookmark-collected-hook bookmarks root)
+    bookmarks))
+
+(defun consult-jj-jj--collect-bookmark-working-copy-distances (bookmarks root)
+  (let ((counts (make-hash-table :test #'equal)))
+    (dolist (bookmark bookmarks)
+      (when-let* ((commit (consult-jj-bookmark-target-commit bookmark))
+                  (id (consult-jj-commit-commit-id commit)))
+        (setf (consult-jj-bookmark-working-copy-behind-count bookmark)
+              (or (gethash id counts)
+                  (puthash id
+                           (if (consult-jj-commit-current-p commit) 0
+                             (string-to-number
+                              (consult-jj-jj--run root "--ignore-working-copy"
+                                                  "log" "--count" "-r"
+                                                  (concat id "..@"))))
+                           counts)))))))
 
 (defun consult-jj-jj--bookmark-set (name revision root)
   "Set local bookmark NAME at REVISION under ROOT."
@@ -998,14 +1017,19 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
 
 (defun consult-jj-jj--parse-bookmark (line)
   "Parse one JSON bookmark record from LINE into a bookmark object."
-  (let ((serialized
+  (let* ((serialized
           (json-parse-string line :object-type 'alist
                              :array-type 'list
                              :null-object nil
-                             :false-object nil)))
-    (consult-jj-jj--bookmark-from-record
-     (alist-get 'bookmark serialized) (alist-get 'normal_target serialized)
-     (alist-get 'conflicted serialized))))
+                             :false-object nil))
+         (bookmark (consult-jj-jj--bookmark-from-record
+                    (alist-get 'bookmark serialized) (alist-get 'normal_target serialized)
+                    (alist-get 'conflicted serialized))))
+    (setf (consult-jj-bookmark-tracking-ahead-count bookmark)
+          (alist-get 'tracking_ahead_count serialized)
+          (consult-jj-bookmark-tracking-behind-count bookmark)
+          (alist-get 'tracking_behind_count serialized))
+    bookmark))
 
 (defun consult-jj-jj--bookmark-from-record (record &optional normal-target conflicted)
   "Build a bookmark from RECORD, its NORMAL-TARGET commit and CONFLICTED flag."
