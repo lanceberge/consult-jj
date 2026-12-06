@@ -60,54 +60,54 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ;; Or with straight.el
   ;; :straight (:host github :repo "lanceberge/consult-jj" :branch "master" :files (:defaults "extensions/*.el"))
   :bind
-  ("C-c j/" . #'consult-jj-undo)
-  ("C-c j_" . #'consult-jj-redo)
+  ("C-c j/" . consult-jj-undo)
+  ("C-c j_" . consult-jj-redo)
 
-  ("C-c jgf" . #'consult-jj-git-fetch)
-  ("C-c jgp" . #'consult-jj-git-push)
+  ("C-c jgf" . consult-jj-git-fetch)
+  ("C-c jgp" . consult-jj-git-push)
 
-  ("C-c jdf" . #'consult-jj-diff-file)
-  ("C-c j= r" . #'consult-jj-ediff)
-  ("C-c j= f" . #'consult-jj-ediff-file)
-  ("C-c j= o" . #'consult-jj-op-ediff)
+  ("C-c jdf" . consult-jj-diff-file)
+  ("C-c j= r" . consult-jj-ediff)
+  ("C-c j= f" . consult-jj-ediff-file)
+  ("C-c j= o" . consult-jj-op-ediff)
 
-  ("C-c jT" . #'consult-jj-timemachine)
+  ("C-c jT" . consult-jj-timemachine)
 
-  ("C-c jwu" . #'consult-jj-workspace-update-stale)
-  ("C-c jwl" . #'consult-jj-workspace-list)
+  ("C-c jwu" . consult-jj-workspace-update-stale)
+  ("C-c jwl" . consult-jj-workspace-list)
 
-  ("C-c jba" . #'consult-jj-bookmark-advance)
-  ("C-c jbs" . #'consult-jj-bookmark-set)
-  ("C-c jbp" . #'consult-jj-bookmark-push)
-  ("C-c jbd" . #'consult-jj-bookmark-delete)
+  ("C-c jba" . consult-jj-bookmark-advance)
+  ("C-c jbs" . consult-jj-bookmark-set)
+  ("C-c jbp" . consult-jj-bookmark-push)
+  ("C-c jbd" . consult-jj-bookmark-delete)
 
-  ("C-c jn" . #'consult-jj-new-dwim) ;; creates a new commit on top of @
+  ("C-c jn" . consult-jj-new-dwim) ;; creates a new commit on top of @
 
-  ("C-c jcf" . #'consult-jj-modified-files-in-commit)
-  ("C-c jcr" . #'consult-jj-commit-revert)
+  ("C-c jcf" . consult-jj-modified-files-in-commit)
+  ("C-c jcr" . consult-jj-commit-revert)
 
-  ("C-c jrf" . #'consult-jj-view-file-in-revision)
-  ("C-c jrR" . #'consult-jj-restore-file-from-revision)
+  ("C-c jrf" . consult-jj-view-file-in-revision)
+  ("C-c jrR" . consult-jj-restore-file-from-revision)
 
   ;; core minibuffer menus. Run embark-act then C-h in them to discover embark actions
-  ("C-c jl" . #'consult-jj-log)
-  ("C-c jf" . #'consult-jj-modified-files)
-  ("C-c jh" . #'consult-jj-modified-hunks)
-  ("C-c jt" . #'consult-jj-tag)
-  ("C-c jo" . #'consult-jj-op-log)
-  ("C-c jrl" . #'consult-jj-revision)
-  ("C-c jrr" . #'consult-jj-revset)
-  ("C-c jbl" . #'consult-jj-bookmark)
-  ("C-c jgr" . #'consult-jj-git-remote)
+  ("C-c jl" . consult-jj-log)
+  ("C-c jf" . consult-jj-modified-files)
+  ("C-c jh" . consult-jj-modified-hunks)
+  ("C-c jt" . consult-jj-tag)
+  ("C-c jo" . consult-jj-op-log)
+  ("C-c jrl" . consult-jj-revision)
+  ("C-c jrr" . consult-jj-revset)
+  ("C-c jbl" . consult-jj-bookmark)
+  ("C-c jgr" . consult-jj-git-remote)
 
-  ("C-c jch" . #'consult-jj-conflicted-hunks)
-  ("C-c jcf" . #'consult-jj-conflicted-files)
+  ("C-c jch" . consult-jj-conflicted-hunks)
+  ("C-c jcf" . consult-jj-conflicted-files)
 
   ;; alternate keybindings to replace vc defaults
   (:map ctl-x-map ;; C-x
-        ("v=" . #'consult-jj-modified-hunks)
-        ("vf" . #'consult-jj-modified-files)
-        ("vl" . #'consult-jj-log))
+        ("v=" . consult-jj-modified-hunks)
+        ("vf" . consult-jj-modified-files)
+        ("vl" . consult-jj-log))
   :config
   ;; highly-recommended
   (require 'consult-jj-embark)
@@ -135,12 +135,14 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
      (consult-jj-ediff-file . t)
      (consult-jj-ediff . t)
      (consult-jj-op-ediff . t)
-     (t . nil))))
+     (t . nil)))
+  :bind
+  ("C-c C-e" . embark-export))
 
 (use-package ediff
   :ensure nil
   :custom
-  (ediff-window-setup-function 'ediff-setup-windows-plain)
+  (ediff-window-setup-function #'ediff-setup-windows-plain)
   (ediff-split-window-function #'split-window-horizontally))
 #+END_SRC
 
