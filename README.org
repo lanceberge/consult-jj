@@ -100,6 +100,8 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ("C-c jrr" . consult-jj-revset)
   ("C-c jbl" . consult-jj-bookmark)
   ("C-c jgr" . consult-jj-git-remote)
+  ("C-c jgc" . consult-jj-git-clone)
+  ("C-c je" . consult-jj-evolog)
 
   ("C-c jch" . consult-jj-conflicted-hunks)
   ("C-c jcf" . consult-jj-conflicted-files)
@@ -378,6 +380,12 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 | Key | Narrow to        |
 |-----+------------------|
 | c   | Conflicted files |
+
+** Customizing behavior
+
+See [[file:docs/customizations.org][customizations.org]] for options to customize the behavior of consult-jj
+
+(this doc does not yet fully cover all of the customization options)
 
 * Common Issues
 ** Operating on elided revisions
