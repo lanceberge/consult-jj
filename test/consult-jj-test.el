@@ -4,6 +4,57 @@
 (require 'ert-x)
 (require 'consult-jj)
 
+(defvar embark-around-action-hooks)
+
+(ert-deftest consult-jj-restore-file-from-revision-prompts-in-order ()
+  (let ((consult-jj-commit-modified-hook nil)
+        prompts)
+    (cl-letf (((symbol-function 'consult-jj--root) (lambda () default-directory))
+              ((symbol-function 'consult-jj-read-revision)
+               (lambda (&rest _) (push 'revision prompts)
+                 (consult-jj-tag-create :revision "v1")))
+              ((symbol-function 'consult-jj--read-file-at-revision)
+               (lambda (revision _root) (push 'file prompts)
+                 (should (equal revision "v1")) "glob:*"))
+              ((symbol-function 'consult-jj-jj--run)
+               (lambda (_root &rest args)
+                 (should (equal args '("restore" "--from" "v1" "--into" "@"
+                                       "--" "file:\"glob:*\""))))))
+      (call-interactively #'consult-jj-restore-file-from-revision)
+      (should (equal (reverse prompts) '(revision file))))))
+
+(ert-deftest consult-jj-view-file-in-revision-embark-targets ()
+  (skip-unless (require 'consult-jj-embark nil t))
+  (let (prompts)
+    (cl-letf (((symbol-function 'consult-jj--root) (lambda () default-directory))
+              ((symbol-function 'consult-jj-read-revision)
+               (lambda (&rest _) (push 'revision prompts) "picked-rev"))
+              ((symbol-function 'consult-jj--read-file-at-revision)
+               (lambda (&rest _) (push 'file prompts) "picked-file"))
+              ((symbol-function 'consult-jj--revision-file-buffer)
+               (lambda (rev file &rest _) (list rev file)))
+              ((symbol-function 'display-buffer) #'ignore))
+      (pcase-dolist
+          (`(,type ,map ,key ,target ,expected)
+           `((consult-jj-commit ,consult-jj-commit-map "F"
+              ,(propertize "row" 'consult-jj-commit (consult-jj-commit-create :commit-id "abc"))
+              ("abc" "picked-file"))
+             (consult-jj-bookmark ,consult-jj-bookmark-map "F"
+              ,(propertize "row" 'consult-jj-bookmark (consult-jj-bookmark-create :revision "main"))
+              ("main" "picked-file"))
+             (consult-jj-tag ,consult-jj-tag-map "F"
+              ,(propertize "row" 'consult-jj-tag (consult-jj-tag-create :revision "v1"))
+              ("v1" "picked-file"))
+             (file ,consult-jj-embark-file-map "J f" "/tmp/nested/file"
+                   ("picked-rev" "/tmp/nested/file"))))
+        (let* ((action (lookup-key map (kbd key)))
+               (embark-around-action-hooks
+                (list (list action (alist-get action consult-jj-embark--around-action-hooks)))))
+          (should (equal expected
+                         (embark--run-around-action-hooks
+                          action (list :type type :target target) nil t)))))
+      (should (equal prompts '(revision file file file))))))
+
 (ert-deftest consult-jj-modified-files-narrows-to-conflicts ()
   (let ((files (list (consult-jj-modified-file-create :after-path "one")
                      (consult-jj-modified-file-create :after-path "two"

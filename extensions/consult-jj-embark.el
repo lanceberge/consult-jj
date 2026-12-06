@@ -20,9 +20,17 @@
 
 (defvar consult-jj-embark-file-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "J f") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "J t") #'consult-jj-embark--timemachine)
     map)
   "Embark actions added to ordinary file targets by consult-jj.")
+
+(defvar consult-jj-revision-file-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'consult-jj-view-file-in-revision)
+    (define-key map (kbd "r") #'consult-jj-restore-file-from-revision)
+    map)
+  "Embark actions for files in a revision's tree.")
 
 (defvar consult-jj-modified-file-map
   (let ((map (make-sparse-keymap)))
@@ -52,6 +60,7 @@
 (defvar consult-jj-commit-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "f") #'consult-jj-modified-files-in-commit)
+    (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "h") #'consult-jj-modified-hunks-in-commit)
     (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "v") #'consult-jj-commit-revert)
@@ -97,6 +106,7 @@
 
 (defvar consult-jj-bookmark-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
     (define-key map (kbd "k") #'consult-jj-bookmark-delete)
@@ -111,6 +121,7 @@
 
 (defvar consult-jj-tag-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
@@ -206,6 +217,7 @@
 
 (defconst consult-jj-embark--keymap-entries
   '((consult-jj-modified-file consult-jj-modified-file-map embark-file-map)
+    (consult-jj-revision-file consult-jj-revision-file-map embark-general-map)
     (consult-jj-modified-hunk consult-jj-modified-hunk-map embark-general-map)
     (consult-jj-commit consult-jj-commit-map embark-general-map)
     (consult-jj-conflicted-file consult-jj-conflicted-file-map embark-general-map)
@@ -232,6 +244,8 @@
     consult-jj-split
     consult-jj-squash
     consult-jj-restore
+    consult-jj-restore-file-from-revision
+    consult-jj-view-file-in-revision
     consult-jj-diff
     consult-jj-diff-show
     consult-jj-diff-hunks
@@ -263,6 +277,7 @@
 
 (defconst consult-jj-embark--default-actions
   '((consult-jj-modified-file . find-file)
+    (consult-jj-revision-file . consult-jj-view-file-in-revision)
     (consult-jj-modified-hunk . consult-jj-visit-hunk)
     (consult-jj-commit . consult-jj-default-log-visit)
     (consult-jj-file-history-entry . consult-jj-embark--file-history-visit)
@@ -284,6 +299,8 @@
     (consult-jj-split . consult-jj-embark--change-targets)
     (consult-jj-squash . consult-jj-embark--change-targets)
     (consult-jj-restore . consult-jj-embark--change-targets)
+    (consult-jj-restore-file-from-revision . consult-jj-embark--revision-files)
+    (consult-jj-view-file-in-revision . consult-jj-embark--view-file)
     (consult-jj-diff . consult-jj-embark--diff-revisions)
     (consult-jj-diff-show . consult-jj-embark--diff-targets)
     (consult-jj-diff-hunks . consult-jj-embark--diff-targets)
@@ -636,6 +653,46 @@ repository root crosses the Embark seam."
                  (user-error
                   "consult-jj: Embark target does not carry a commit")))
            (or candidates (list target))))))
+
+(cl-defun consult-jj-embark--view-file
+    (&rest args &key run action type candidates target &allow-other-keys)
+  "View the selected file or prompt for one at the selected revision."
+  (when (cdr candidates)
+    (user-error "consult-jj: Select one file or revision to view"))
+  (let ((candidate (or (car candidates) target))
+        (enable-recursive-minibuffers t))
+    (pcase type
+      ('consult-jj-revision-file
+       (apply #'consult-jj-embark--revision-files
+              (plist-put args :action
+                         (lambda (revision files root)
+                           (funcall action revision (car files) root)))))
+      ('file
+       (let* ((file (expand-file-name candidate))
+              (default-directory (file-name-directory file)))
+         (apply run (plist-put args :action
+                               (lambda (_targets)
+                                 (funcall action nil file))))))
+      (_
+       (apply #'consult-jj-embark--revision-targets
+              (plist-put args :action
+                         (lambda (revisions)
+                           (funcall action (car revisions)))))))))
+
+(cl-defun consult-jj-embark--revision-files
+    (&rest args &key run action candidates target &allow-other-keys)
+  "Pass the source revision, selected paths, and repository to ACTION."
+  (let* ((files (or candidates (list target)))
+         (contexts (mapcar (lambda (file)
+                             (get-text-property 0 'consult-jj-revision-file file))
+                           files))
+         (context (car contexts)))
+    (unless (and context (length= (delete-dups contexts) 1))
+      (user-error "consult-jj: Select files from one revision and repository"))
+    (apply run
+           (plist-put args :action
+                      (lambda (_targets)
+                        (funcall action (car context) files (cdr context)))))))
 
 (cl-defun consult-jj-embark--revision-targets
     (&rest args &key run candidates target &allow-other-keys)

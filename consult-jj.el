@@ -1158,23 +1158,40 @@ Interactively, read either missing value from the current project."
              diff consult-jj-hunk-diff-buffer-name root)))))))
 
 ;;;###autoload
-(defun consult-jj-show-file-in-revision (&optional revision file)
+(defun consult-jj-view-file-in-revision (&optional revision file root)
   "Display FILE's complete contents at REVISION in a read-only buffer.
-Interactively, read either missing value from the current project."
+Read missing arguments from the project at ROOT, defaulting to the current
+project.  See `consult-jj-view-file-buffer-name'."
   (interactive)
-  (let* ((root (consult-jj--root))
+  (let* ((root (or root (consult-jj--root)))
          (default-directory root))
-    (setq revision
-          (or revision (consult-jj-read-revision "Revision: " root)))
-    (when revision
-      (setq revision (consult-jj--revision-id revision))
-      (setq file
-            (or file (consult-jj--read-file-at-revision revision root)))
-      (when file
-        (let ((buffer (consult-jj--revision-file-buffer
-                       revision file root consult-jj-view-file-buffer-name)))
-          (display-buffer buffer)
-          buffer)))))
+    (when-let* ((revision (or revision (consult-jj-read-revision "Revision: " root)))
+                (source (consult-jj--revision-id revision))
+                (file (or file (consult-jj--read-file-at-revision source root))))
+      (let ((buffer (consult-jj--revision-file-buffer
+                     source file root consult-jj-view-file-buffer-name)))
+        (display-buffer buffer)
+        buffer))))
+
+;;;###autoload
+(defalias 'consult-jj-show-file-in-revision #'consult-jj-view-file-in-revision)
+
+;;;###autoload
+(defun consult-jj-restore-file-from-revision (&optional revision files root)
+  "Restore FILES in the working copy from REVISION.
+Interactively, choose a revision and then one file from its tree.
+FILES can be a path or a list of paths in the project at ROOT.
+ROOT defaults to the current project.  See `consult-jj-commit-modified-hook'."
+  (interactive)
+  (let* ((root (or root (consult-jj--root)))
+         (default-directory root))
+    (when-let* ((revision (or revision (consult-jj-read-revision "Restore from: " root)))
+                (source (consult-jj--revision-id revision))
+                (files (or files (consult-jj--read-file-at-revision source root))))
+      (apply #'consult-jj-jj--run root "restore" "--from" source "--into" "@" "--"
+             (mapcar #'consult-jj-jj--file-pattern (ensure-list files)))
+      (let ((consult-jj--commit-modified-root root))
+        (run-hooks 'consult-jj-commit-modified-hook)))))
 
 ;;;###autoload
 (cl-defun consult-jj-restore (targets &key source-rev root)
@@ -1949,10 +1966,13 @@ RENDER receives the typed candidate and returns Git-format diff text."
          (split-string
           (consult-jj-jj--run
            root "--ignore-working-copy"
-           "file" "list" "--revision" revision)
-          "\n" t)))
+           "file" "list" "--revision" revision "-T" "path ++ \"\\0\"")
+          "\0" t)))
     (if files
-        (consult--read files
+        (consult--read (mapcar (lambda (path)
+                                 (propertize path 'consult-jj-revision-file
+                                             (cons revision root)))
+                               files)
                        :prompt "File at revision: "
                        :require-match t
                        :category 'consult-jj-revision-file
@@ -1992,7 +2012,8 @@ For plain file paths use SOURCE-REV."
 (defun consult-jj--revision-file-buffer (revision file root buffer)
   (let ((contents (consult-jj-jj--run
                    root "--ignore-working-copy"
-                   "file" "show" "--revision" revision "--" file)))
+                   "file" "show" "--revision" revision "--"
+                   (consult-jj-jj--file-pattern file))))
     (with-current-buffer (get-buffer-create buffer)
       (fundamental-mode)
       (let ((inhibit-read-only t))

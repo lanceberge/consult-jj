@@ -787,6 +787,10 @@ immutable source."
       'immutable
     (funcall operation)))
 
+(defun consult-jj-jj--file-pattern (path)
+  "Return a literal single-file fileset for PATH in jj's working directory."
+  (concat "file:" (json-encode-string path)))
+
 (defun consult-jj-jj--exact-filesets (files root)
   "Return exact Jujutsu filesets for FILES under ROOT."
   (mapcar

@@ -7,6 +7,8 @@
 (defvar vertico-map)
 (defvar embark-default-action-overrides)
 (defvar embark-quit-after-action)
+(defvar embark-confirm-act-all)
+(defvar embark-prompter)
 
 (defmacro consult-jj-test--with-squash-repo (&rest body)
   "Run BODY in a repository whose working copy can be squashed into dest."
@@ -29,6 +31,47 @@
            (with-temp-file "existing" (insert "after\n"))
            (with-temp-file "added" (insert "new file\n"))
            ,@body)))))
+
+(ert-deftest consult-jj-revision-file-restores-one-or-all-from-the-picker ()
+  (skip-unless (and (require 'vertico nil t) (require 'consult-jj-embark nil t)))
+  (consult-jj-test--with-squash-repo
+    (let* ((had-vertico (bound-and-true-p vertico-mode))
+           (had-embark (bound-and-true-p consult-jj-embark-mode))
+           (consult-preview-key nil)
+           (embark-quit-after-action nil)
+           (embark-confirm-act-all nil)
+           (embark-prompter (lambda (map _update) (lookup-key map (kbd "r"))))
+           (keys (make-sparse-keymap))
+           (files '("pick-one" "pick [two]" "keep"))
+           (notifications 0)
+           (consult-jj-commit-modified-hook
+            (list (lambda () (cl-incf notifications)))))
+      (dolist (file files) (with-temp-file file (insert "old")))
+      (consult-jj-jj--run root "new")
+      (unwind-protect
+          (progn
+            (vertico-mode 1)
+            (consult-jj-embark-mode 1)
+            (define-key keys (kbd "<f5>") #'embark-act)
+            (define-key keys (kbd "<f6>") #'embark-act-all)
+            (let ((vertico-map (make-composed-keymap keys vertico-map)))
+              (dolist (batch '(nil t))
+                (dolist (file files) (with-temp-file file (insert "new")))
+                (delete-file "pick-one")
+                (ert-simulate-keys (kbd (if batch "p i c k <f6> RET"
+                                          "p i c k - o n e <f5> RET"))
+                  (consult-jj-show-file-in-revision "@-"))
+                (dolist (file files)
+                  (should (equal (with-temp-buffer
+                                   (insert-file-contents file) (buffer-string))
+                                 (if (or (equal file "pick-one")
+                                         (and batch (equal file "pick [two]")))
+                                     "old" "new"))))))
+            (should (= notifications 2)))
+        (unless had-embark (consult-jj-embark-mode -1))
+        (unless had-vertico (vertico-mode -1))
+        (when-let* ((buffer (get-buffer consult-jj-view-file-buffer-name)))
+          (kill-buffer buffer))))))
 
 (ert-deftest consult-jj-log-opens-current-files-after-nested-squash ()
   (skip-unless (and (require 'vertico nil t) (require 'consult-jj-embark nil t)))
