@@ -163,9 +163,19 @@ For users of [[https://github.com/minad/vertico][Vertico]], I find it really ple
      (consult-jj-rebase buffer (:not indexed))
      (consult-jj-squash buffer (:not indexed))
      (consult-jj-commit-squash buffer (:not indexed))))
+  :bind
+  (:map vertico-map
+        ("C-<return>" . +vertico-quick-embark))
   :config
   (unless vertico-multiform-mode
     (vertico-multiform-mode 1)))
+
+;; nice util
+(defun +vertico-quick-embark (&optional arg)
+    "Embark on candidate using quick keys."
+    (interactive)
+    (when (vertico-quick-jump)
+      (embark-act arg)))
 #+END_SRC
 
 ** For =diff-hl= users
