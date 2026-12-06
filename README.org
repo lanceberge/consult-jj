@@ -214,6 +214,8 @@ You can also run =consult-jj-diff= via =embark-act= then hitting d on a revision
 
 Use =consult-jj-diff-file= or =consult-jj-ediff-file= to diff/ediff the contents of one specific file.
 
+From =consult-jj-modified-files= or =consult-jj-diff=, you can run =embark-export= to create a diff buffer. Hit =e= over any file to open it in =ediff=.
+
 ** Resolving Conflicts
 
 To address conflicts in your working copy, run =consult-jj-conflicted-files= or =consult-jj-conflicted-hunks=.

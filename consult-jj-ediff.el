@@ -93,8 +93,8 @@ ORIGIN defaults to the current window configuration."
      (princ (concat (string 0) (file-name-nondirectory pair) (string 0))))
   "Batch Emacs form run once per change by jj's directory diff formatter.")
 
-(defun consult-jj-ediff--operation-trees (root from to directory)
-  "Return (COMMIT . TREE-DIRECTORY) pairs exported under DIRECTORY."
+(defun consult-jj-ediff--diff-trees (root command directory)
+  "Run jj COMMAND under ROOT, staging its pairs of trees in DIRECTORY."
   (let* ((local-dir (file-local-name directory))
          (program (if (file-remote-p root) "emacs"
                     (expand-file-name invocation-name invocation-directory)))
@@ -104,13 +104,14 @@ ORIGIN defaults to the current window configuration."
          ;; missing diff only on stderr.  Require a clean export here.
          (output
           (consult-jj-jj--stdout
-           root (list "--ignore-working-copy" "op" "diff" "--no-graph"
-                      "--from" from "--to" to "--tool" "consult-ediff"
-                      "--config" "templates.commit_summary='\"\\0commit:\" ++ commit_id ++ \"\\0\"'"
-                      "--config" "merge-tools.consult-ediff.diff-invocation-mode='dir'"
-                      "--config" "merge-tools.consult-ediff.diff-expected-exit-codes=[0]"
-                      "--config" (concat "merge-tools.consult-ediff.program=" (json-serialize program))
-                      "--config" (concat "merge-tools.consult-ediff.diff-args=" (json-serialize args)))
+           root (append
+                 command
+                 (list "--tool" "consult-ediff"
+                       "--config" "templates.commit_summary='\"\\0commit:\" ++ commit_id ++ \"\\0\"'"
+                       "--config" "merge-tools.consult-ediff.diff-invocation-mode='dir'"
+                       "--config" "merge-tools.consult-ediff.diff-expected-exit-codes=[0]"
+                       "--config" (concat "merge-tools.consult-ediff.program=" (json-serialize program))
+                       "--config" (concat "merge-tools.consult-ediff.diff-args=" (json-serialize args))))
            t))
          commit trees)
     ;; Only framed records come from our template and formatter.  In a
@@ -131,7 +132,11 @@ A symlink is a leaf even if its target is a directory."
         (puthash (file-relative-name file directory) file files)))
     files))
 
-(defun consult-jj-ediff--operation-files (trees)
+(cl-defstruct (consult-jj-operation-file (:constructor consult-jj-operation-file-create))
+  "A changed path staged by Jujutsu for an operation comparison."
+  path left right from to)
+
+(defun consult-jj-ediff--operation-files (trees from to)
   "Build file candidates with their two staged paths from TREES."
   (let ((index 0) candidates)
     (pcase-dolist (`(,commit . ,directory) trees)
@@ -140,8 +145,11 @@ A symlink is a leaf even if its target is a directory."
         (dolist (path (sort (delete-dups (append (hash-table-keys left) (hash-table-keys right)))
                             #'string<))
           (let ((label (format "%s  %.12s" path commit)))
-            (push (cons (consult--tofu-append label (cl-incf index))
-                        (list path (gethash path left) (gethash path right)))
+            (push (propertize (consult--tofu-append label (cl-incf index))
+                              'consult-jj-operation-file
+                              (consult-jj-operation-file-create
+                               :path path :left (gethash path left) :right (gethash path right)
+                               :from from :to to))
                   candidates)))))
     (nreverse candidates)))
 
@@ -154,23 +162,64 @@ A symlink is a leaf even if its target is a directory."
                      (insert-file-contents-literally file)
                      (decode-coding-string (buffer-string) 'undecided))))))
 
+(defun consult-jj-ediff--git-mode (file)
+  "Return the Git mode of staged FILE, or nil for an absent side."
+  (when file
+    (cond ((file-symlink-p file) "120000")
+          ((zerop (logand (file-modes file) #o100)) "100644")
+          (t "100755"))))
+
+(defun consult-jj-ediff--operation-section (file)
+  "Capture FILE before its staged trees are cleaned up, for export and Ediff."
+  (let* ((path (consult-jj-operation-file-path file))
+         (left-file (consult-jj-operation-file-left file))
+         (right-file (consult-jj-operation-file-right file))
+         (left (consult-jj-ediff--staged-file path left-file))
+         (right (consult-jj-ediff--staged-file path right-file))
+         (from (consult-jj-operation-file-from file))
+         (to (consult-jj-operation-file-to file)))
+    (propertize (consult-jj--snapshot-diff path (cdr left) (cdr right)
+                                          (consult-jj-ediff--git-mode left-file)
+                                          (consult-jj-ediff--git-mode right-file))
+                'consult-jj-ediff (lambda () (consult-jj-ediff--session from to left right)))))
+
+(defun consult-jj-ediff--staged-comparison (root command commit old new from to)
+  "Ediff OLD and NEW from jj COMMAND's staged pair for COMMIT, labeled FROM and TO."
+  (let* ((default-directory root)
+         (directory (make-nearby-temp-file "consult-jj-ediff-" t)))
+    (unwind-protect
+        (let* ((trees (consult-jj-ediff--diff-trees root command directory))
+               (pair (if commit (cdr (assoc commit trees)) (cdar trees))))
+          (unless pair (user-error "No comparison for %s" (or new old)))
+          (cl-flet ((snapshot (side path)
+                      (when path
+                        (let ((file (expand-file-name (concat side "/" path) pair)))
+                          (when (or (file-exists-p file) (file-symlink-p file))
+                            (consult-jj-ediff--staged-file path file))))))
+            (consult-jj-ediff--session from to (snapshot "left" old) (snapshot "right" new))))
+      (delete-directory directory t))))
+
 (defun consult-jj-ediff--operations (root from to)
   "Compare a changed file between operations FROM and TO under ROOT."
   (let* ((default-directory root)
          (directory (make-nearby-temp-file "consult-jj-ediff-" t)))
     (unwind-protect
-        (let* ((trees (consult-jj-ediff--operation-trees root from to directory))
-               (candidates (consult-jj-ediff--operation-files trees)))
+        (let* ((trees (consult-jj-ediff--diff-trees
+                       root (list "--ignore-working-copy" "op" "diff" "--no-graph"
+                                  "--from" from "--to" to) directory))
+               (candidates (consult-jj-ediff--operation-files trees from to)))
           (if (null candidates)
               (message "No changed files between these operations.")
-            (when-let* ((choice (consult--read (mapcar #'car candidates)
+            (when-let* ((choice (consult--read candidates
                                                :prompt "Operation diff file: "
+                                               :category 'consult-jj-operation-file
                                                :require-match t :sort nil))
-                        (files (cdr (assoc choice candidates))))
-              (pcase-let ((`(,path ,left ,right) files))
-                (consult-jj-ediff--session from to
-                                          (consult-jj-ediff--staged-file path left)
-                                          (consult-jj-ediff--staged-file path right))))))
+                        (row (car (member choice candidates)))
+                        (file (get-text-property 0 'consult-jj-operation-file row))
+                        (path (consult-jj-operation-file-path file)))
+              (consult-jj-ediff--session
+               from to (consult-jj-ediff--staged-file path (consult-jj-operation-file-left file))
+               (consult-jj-ediff--staged-file path (consult-jj-operation-file-right file))))))
       (delete-directory directory t))))
 
 (provide 'consult-jj-ediff)

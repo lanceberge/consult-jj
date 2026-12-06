@@ -3,6 +3,9 @@
 (require 'consult-jj-log)
 (require 'smerge-mode)
 
+(declare-function consult-jj-ediff--session "consult-jj-ediff")
+(declare-function consult-jj-ediff-file "consult-jj-ediff")
+
 (defvar consult-jj--commit-modified-root)
 
 (cl-defstruct (consult-jj-conflicted-file (:constructor consult-jj-conflicted-file-create))
@@ -670,6 +673,58 @@
       (funcall (pcase side ('upper #'smerge-keep-upper) ('base #'smerge-keep-base) ('lower #'smerge-keep-lower))))
     (if (string-suffix-p "\n" block) (buffer-string)
       (string-remove-suffix "\n" (buffer-string)))))
+
+(defun consult-jj-conflict--variant (file side &optional ordinals)
+  "Materialize FILE using SIDE for ORDINALS and the upper side elsewhere.
+With no ORDINALS, use SIDE for every conflict block."
+  (let ((text (consult-jj-conflicted-file-contents file))
+        (start 0))
+    (with-temp-buffer
+      (cl-loop for (begin . end) in (consult-jj-conflicted-file-blocks file)
+               for ordinal from 1
+               do (insert (substring text start (1- begin))
+                          (consult-jj-conflict--side-text
+                           (substring text (1- begin) (1- end))
+                           (if (or (null ordinals) (memq ordinal ordinals)) side 'upper)))
+               do (setq start (1- end)))
+      (insert (substring text start))
+      (buffer-string))))
+
+(defun consult-jj-conflict--parent-diff (file reason)
+  "Show a conflict without two text sides against its first parent."
+  (let* ((root (consult-jj-conflicted-file-workspace file))
+         (path (consult-jj-conflicted-file-path file))
+         (to (consult-jj-conflict--revision (consult-jj-conflicted-file-commit-id file)))
+         (from (consult-jj-conflict--revision
+                (car (split-string
+                      (consult-jj-jj--run root "--ignore-working-copy" "log" "-G" "-r" to
+                                          "-T" "parents.map(|p| p.commit_id()).join(' ')")
+                      " " t))))
+         (patch (consult-jj-jj--stdout
+                 root (list "--ignore-working-copy" "diff" "--git" "--from" from "--to" to
+                            "--" (consult-jj-jj--file-pattern path)))))
+    (propertize (concat (format "%s (first parent to conflicted revision)\n" reason)
+                        (if (string-empty-p patch)
+                            (format "diff --git a/%s b/%s\nUnchanged from first parent\n" path path)
+                          patch))
+                'consult-jj-ediff (lambda () (consult-jj-ediff-file (list file) from to)))))
+
+(defun consult-jj-conflict--diff-section (file targets)
+  "Render selected blocks or the complete conflict FILE represented by TARGETS."
+  (let ((path (consult-jj-conflicted-file-path file)))
+    (if-let* ((reason (consult-jj-conflicted-file-unsupported file)))
+        (consult-jj-conflict--parent-diff file reason)
+      (let* ((ordinals (unless (memq file targets)
+                         (mapcar #'consult-jj-conflicted-hunk-ordinal targets)))
+             (upper (consult-jj-conflict--variant file 'upper))
+             (lower (consult-jj-conflict--variant file 'lower)))
+        (propertize
+         (consult-jj--snapshot-diff path upper
+                                    (if ordinals (consult-jj-conflict--variant file 'lower ordinals) lower))
+         'consult-jj-ediff
+         (lambda ()
+           (require 'consult-jj-ediff)
+           (consult-jj-ediff--session "upper" "lower" (cons path upper) (cons path lower))))))))
 
 (defun consult-jj-conflict--write-group (root edits)
   (mapc #'consult-jj-conflict--check-buffer edits)

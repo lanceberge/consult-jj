@@ -19,6 +19,7 @@
 (require 'consult-jj-session)
 
 (declare-function consult-jj-ediff--operations "consult-jj-ediff")
+(declare-function consult-jj-ediff--staged-comparison "consult-jj-ediff")
 
 (defvar consult-jj-commit-modified-hook nil
   "Hook run after consult-jj successfully modifies commit history.")
@@ -138,7 +139,7 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
   :lighter nil
   :keymap consult-jj-op-log-minibuffer-mode-map)
 
-(define-derived-mode consult-jj-op-mode diff-mode "Consult-JJ-Operation"
+(define-derived-mode consult-jj-op-mode consult-jj-diff-mode "Consult-JJ-Operation"
   "Major mode for read-only Jujutsu operation output."
   (setq buffer-read-only t))
 
@@ -265,9 +266,11 @@ Interactively, prompt for an operation when OPERATION is omitted."
                         root (car consult-jj-op-log-counts)))))
          (id (consult-jj-op-log--operation-id operation)))
     (when id
-      (consult-jj--display-diff
-       (consult-jj-op-log--inspect id root 'diff)
-       consult-jj-op-show-buffer-name root #'consult-jj-op-mode))))
+      (setq id (consult-jj-op-log--exact-id root id))
+      (consult-jj-op-log--display-comparison
+       root (list "op" "show" "--ignore-working-copy" "--no-graph" "--patch" id
+                  "-T" "description ++ \"\\n\"")
+       "before operation" id consult-jj-op-show-buffer-name))))
 
 ;;;###autoload
 (defun consult-jj-op-diff (&optional from to)
@@ -278,11 +281,58 @@ ID.  Interactively, prompt for either missing operation."
   (consult-jj-op-log--compare
    from to
    (lambda (root left right)
-     (consult-jj--display-diff
-      (consult-jj-jj--run
-       root "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--git"
-       "--from" left "--to" right)
-      consult-jj-op-diff-buffer-name root #'consult-jj-op-mode))))
+     (setq left (consult-jj-op-log--exact-id root left)
+           right (consult-jj-op-log--exact-id root right))
+     (consult-jj-op-log--display-comparison
+      root (list "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--from" left "--to" right)
+      left right consult-jj-op-diff-buffer-name))))
+
+(defun consult-jj-op-log--exact-id (root operation)
+  "Pin a symbolic OPERATION before displaying a persistent comparison."
+  (if (string-match-p (rx string-start (= 128 hex-digit) string-end) operation)
+      operation
+    (consult-jj-jj--run root "--at-operation" operation "op" "log" "--no-graph" "-n1" "-T" "id")))
+
+(defun consult-jj-op-log--mark-file (start commit root command from to)
+  "Attach the Ediff comparison to the patch at START and move past it."
+  (forward-line)
+  (let* ((end (if (re-search-forward
+                   (rx bol (or "diff --git " eol (seq (any "+-") " " "\0"))) nil t)
+                  (match-beginning 0) (point-max)))
+         (header (save-excursion
+                   (goto-char start)
+                   (buffer-substring start (if (re-search-forward "^@@" end t)
+                                               (match-beginning 0) end))))
+         (hunk (car (consult-jj-diff-parse-diff header))))
+    (put-text-property
+     start end 'consult-jj-ediff
+     (lambda ()
+       (require 'consult-jj-ediff)
+       (consult-jj-ediff--staged-comparison
+        root command commit (consult-jj-hunk-old-path hunk) (consult-jj-hunk-new-path hunk)
+        from to)))
+    (goto-char end)))
+
+(defun consult-jj-op-log--display-comparison (root command from to name)
+  "Display jj COMMAND in NAME with Ediff for each file in each changed commit."
+  (let* ((summary (consult-jj-jj--run root "config" "get" "templates.commit_summary"))
+         ;; An operation can change the same path in several commits. Frame the
+         ;; full ID independently of the user's visible commit summary.
+         (template (format "concat(\"\\0\", commit_id, \"\\0\", %s)" summary))
+         (args (append command (list "--git" "--config"
+                                     (concat "templates.commit_summary=" (json-serialize template))))))
+    (with-temp-buffer
+      (insert (consult-jj-jj--stdout root args))
+      (goto-char (point-min))
+      (let (commit)
+        (while (re-search-forward
+                (rx (or (seq "\0" (group (+ hex-digit)) "\0") (seq bol "diff --git "))) nil t)
+          (cond ((match-beginning 1)
+                 (setq commit (match-string 1))
+                 (replace-match "" t t))
+                (commit
+                 (consult-jj-op-log--mark-file (line-beginning-position) commit root command from to)))))
+      (consult-jj--display-diff (buffer-string) name root #'consult-jj-op-mode))))
 
 (defun consult-jj-op-log--compare (from to action)
   "Read missing operations and call ACTION with the root and both IDs."

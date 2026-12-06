@@ -384,6 +384,48 @@
      . consult-jj-embark--workspace-targets-individually))
   "Around hooks that adapt consult-jj candidates for core actions.")
 
+(defconst consult-jj-embark--diff-categories
+  '(consult-jj-diff-file consult-jj-diff-hunk consult-jj-modified-file consult-jj-modified-hunk
+    consult-jj-conflicted-file consult-jj-conflicted-hunk consult-jj-operation-file)
+  "Completion categories exported as multi-file patches.")
+
+(defvar consult-jj-embark--installed-exporters nil)
+
+(defun consult-jj-embark--export-target (row)
+  "Return the structured target on completion candidate ROW."
+  (or (get-text-property 0 'consult-jj-hunk row)
+      (cl-loop for category in consult-jj-embark--diff-categories
+               thereis (get-text-property 0 category row))
+      (user-error "Missing diff target on %s" row)))
+
+(declare-function consult-jj-ediff--operation-section "consult-jj-ediff")
+
+(defun consult-jj-embark--export-file (target)
+  "Identify the file section containing export TARGET."
+  (cond ((consult-jj-hunk-p target) (consult-jj-hunk-file-header target))
+        ((consult-jj-conflicted-hunk-p target) (consult-jj-conflicted-hunk-file target))
+        (t target)))
+
+(defun consult-jj-embark-export-diff (candidates)
+  "Export the file or hunk CANDIDATES and leave the new diff buffer current."
+  (let* ((context (get-text-property 0 'consult-jj-diff-context (car candidates)))
+         (root (or (nth 2 context) (consult-jj--root)))
+         (targets (cl-loop for row in candidates
+                           for target = (consult-jj-embark--export-target row)
+                           append (if (consult-jj-modified-file-p target)
+                                      (consult-jj-modified-file-hunks target)
+                                    (list target))))
+         (patch
+          (mapconcat
+           (pcase-lambda (`(,file . ,selected))
+             (cond ((stringp file) (consult-jj-diff--hunk-section selected root context))
+                   ((consult-jj-conflicted-file-p file)
+                    (consult-jj-conflict--diff-section file selected))
+                   (t (consult-jj-ediff--operation-section file))))
+           (seq-group-by #'consult-jj-embark--export-file targets) "")))
+    (set-buffer (consult-jj--render-diff patch (generate-new-buffer "*consult-jj-export*")
+                                         root #'consult-jj-diff-mode))))
+
 (defvar consult-jj-embark--installed-keymap-entries nil
   "Embark target map entries installed by `consult-jj-embark-mode'.")
 
@@ -427,6 +469,11 @@
 
 (defun consult-jj-embark--enable ()
   "Register consult-jj target maps with Embark."
+  (dolist (category consult-jj-embark--diff-categories)
+    (unless (assq category embark-exporters-alist)
+      (let ((entry (cons category #'consult-jj-embark-export-diff)))
+        (push entry embark-exporters-alist)
+        (push entry consult-jj-embark--installed-exporters))))
   (add-hook 'minibuffer-setup-hook #'consult-jj-embark--diff-quit-setting)
   (unless consult-jj-embark--installed-file-keymap-entry
     (let* ((existing (assq 'file embark-keymap-alist))
@@ -481,6 +528,9 @@
 
 (defun consult-jj-embark--disable ()
   "Remove consult-jj target map registrations owned by the mode."
+  (dolist (entry consult-jj-embark--installed-exporters)
+    (setq embark-exporters-alist (delq entry embark-exporters-alist)))
+  (setq consult-jj-embark--installed-exporters nil)
   (remove-hook 'minibuffer-setup-hook #'consult-jj-embark--diff-quit-setting)
   (when consult-jj-embark--installed-file-keymap-entry
     (setq embark-keymap-alist

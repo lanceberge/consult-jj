@@ -9,6 +9,8 @@
 (defvar embark-candidate-collectors)
 (defvar embark-prompter)
 (defvar vertico-map)
+(defvar vertico-mode)
+(defvar consult-jj-embark-mode)
 (defvar embark-quit-after-action)
 (defvar embark-indicators)
 (defvar embark-confirm-act-all)
@@ -551,6 +553,321 @@
       (with-current-buffer (consult-jj-diff-file rename "@" "@")
         (should (equal "" (buffer-string))))
       (should-error (consult-jj-diff-file "missing" before "@") :type 'user-error))))
+
+(ert-deftest consult-jj-diff-file-retains-multi-file-patch-and-comparison ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "another" (insert "added\n"))
+    (set-file-modes "example" #o755)
+    (consult-jj-jj--run root "status")
+    (let ((patch (consult-jj-jj--run root "diff" "--git" "--from" "@-" "--to" "@")))
+      (save-window-excursion
+        (switch-to-buffer (consult-jj-diff-file '("another" "example") "@-" "@"))
+        (should (derived-mode-p 'consult-jj-diff-mode))
+        (should (equal (buffer-string) patch))
+        (with-temp-file "another" (insert "later\n"))
+        (consult-jj-jj--run root "status")
+        (should (equal (consult-jj-export-test--ediff-at "+added") '("" "added\n")))
+        (should (equal (consult-jj-export-test--ediff-at "new mode 100755") '("after\n" "after\n")))))))
+
+(ert-deftest consult-jj-view-diff-in-revision-opens-its-introduced-change-in-ediff ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "example" (insert "historical\n"))
+    (consult-jj-jj--run root "new")
+    (save-window-excursion
+      (switch-to-buffer (consult-jj-view-diff-in-revision "@-" "example"))
+      (should (derived-mode-p 'consult-jj-diff-mode))
+      (consult-jj-jj--run root "new")
+      (should (equal (consult-jj-export-test--ediff-at "+historical") '("after\n" "historical\n"))))))
+
+(defun consult-jj-export-test--open (reader &optional keys)
+  "Run READER, type KEYS, and return the buffer displayed by Embark export."
+  (unless (and (require 'vertico nil t) (require 'consult-jj-embark nil t))
+    (ert-skip "Vertico and Embark are required"))
+  (let ((had-vertico vertico-mode)
+        (had-embark consult-jj-embark-mode)
+        (completion-styles '(substring))
+        (map (make-sparse-keymap)))
+    (define-key map (kbd "<f7>") #'embark-select)
+    (define-key map (kbd "<f5>") #'embark-export)
+    (unwind-protect
+        (progn
+          (vertico-mode 1)
+          (consult-jj-embark-mode 1)
+          (let ((vertico-map (make-composed-keymap map vertico-map)))
+            (condition-case nil
+                (ert-simulate-keys (vconcat keys (kbd "<f5>")) (funcall reader))
+              (quit nil)))
+          (run-hooks 'post-command-hook)
+          (window-buffer))
+      (unless had-vertico (vertico-mode -1))
+      (unless had-embark (consult-jj-embark-mode -1)))))
+
+(ert-deftest consult-jj-export-displays-all-comparison-files ()
+  (consult-jj-history-test--with-repo
+    (with-temp-file "second" (insert "second change\n"))
+    (consult-jj-jj--run root "status")
+    (save-window-excursion
+      (let ((buffer (consult-jj-export-test--open (lambda () (consult-jj-diff "@-" "@")))))
+        (unwind-protect
+            (with-current-buffer buffer
+              (should (derived-mode-p 'consult-jj-diff-mode))
+              (should (string-search "+after\n" (buffer-string)))
+              (should (string-search "+second change\n" (buffer-string))))
+          (kill-buffer buffer))))))
+
+(ert-deftest consult-jj-export-highlights-added-and-removed-lines ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "example" (insert "replacement\n"))
+    (consult-jj-jj--run root "status")
+    ;; Font Lock normally suppresses activation in batch Emacs.
+    (let ((noninteractive nil)
+          (had-global-font-lock global-font-lock-mode)
+          buffer)
+      (save-window-excursion
+        (unwind-protect
+            (progn
+              (global-font-lock-mode 1)
+              (setq buffer (consult-jj-export-test--open #'consult-jj-modified-files))
+              (with-current-buffer buffer
+                (should font-lock-mode)
+                (font-lock-ensure)
+                (dolist (line '(("-after" . diff-removed) ("+replacement" . diff-added)))
+                  (goto-char (point-min))
+                  (search-forward (car line))
+                  (should (memq (cdr line) (ensure-list (get-text-property (1- (point)) 'face)))))))
+          (when (buffer-live-p buffer) (kill-buffer buffer))
+          (unless had-global-font-lock (global-font-lock-mode -1)))))))
+
+(defun consult-jj-export-test--ediff-at (text)
+  "Press e at TEXT and return the contents of the two Ediff panes."
+  (goto-char (point-min))
+  (search-forward text)
+  (let ((ediff-session-registry nil)
+        (ediff-window-setup-function #'ediff-setup-windows-plain)
+        (ediff-keep-variants t))
+    (call-interactively (key-binding "e"))
+    (should (buffer-live-p (car ediff-session-registry)))
+    (with-current-buffer (car ediff-session-registry)
+      (prog1 (mapcar (lambda (buffer) (with-current-buffer buffer (buffer-string)))
+                     (list ediff-buffer-A ediff-buffer-B))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+          (ediff-quit nil))))))
+
+(ert-deftest consult-jj-diff-selected-file-opens-in-diff-mode-with-ediff ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "example" (insert "replacement\n"))
+    (consult-jj-jj--run root "status")
+    (save-window-excursion
+      (skip-unless (require 'vertico nil t))
+      (let ((had-vertico vertico-mode))
+        (unwind-protect
+            (progn (vertico-mode 1)
+                   (ert-simulate-keys (kbd "RET") (consult-jj-diff "@" "@-")))
+          (unless had-vertico (vertico-mode -1))))
+      (switch-to-buffer consult-jj-hunk-diff-buffer-name)
+      (should (derived-mode-p 'consult-jj-diff-mode))
+      (font-lock-ensure)
+      (re-search-forward "^\\+after")
+      (should (memq 'diff-added (ensure-list (get-text-property (1- (point)) 'face))))
+      (with-temp-file "example" (insert "later\n"))
+      (consult-jj-jj--run root "status")
+      (should (equal (consult-jj-export-test--ediff-at "+after") '("replacement\n" "after\n"))))))
+
+(ert-deftest consult-jj-diff-selected-hunk-opens-complete-file-in-ediff ()
+  (consult-jj-history-test--with-repo
+    (let* ((middle (mapconcat #'number-to-string (number-sequence 1 20) "\n"))
+           (before (format "old first\n%s\nold last\n" middle))
+           (after (format "new first\n%s\nnew last\n" middle)))
+      (with-temp-file "example" (insert before))
+      (consult-jj-jj--run root "new")
+      (with-temp-file "example" (insert after))
+      (let ((files (consult-jj-collect-modified-files root)))
+        (save-window-excursion
+          (let ((completing-read-function
+                 (lambda (_prompt table predicate &rest _)
+                   (car (all-completions "" table predicate)))))
+            (consult-jj-diff-hunks files))
+          (switch-to-buffer consult-jj-hunk-diff-buffer-name)
+          (should (derived-mode-p 'consult-jj-diff-mode))
+          (should-not (string-search "+new last" (buffer-string)))
+          (should (equal (consult-jj-export-test--ediff-at "+new first")
+                         (list before after))))))))
+
+(ert-deftest consult-jj-export-ediff-uses-file-at-point-and-original-revisions ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "example" (insert "new\n"))
+    (with-temp-file "second" (insert "unrelated\n"))
+    (consult-jj-jj--run root "status")
+    (save-window-excursion
+      (let ((buffer (consult-jj-export-test--open (lambda () (consult-jj-ediff "@" "@-")))))
+        (unwind-protect
+            (with-current-buffer buffer
+              (with-temp-file "example" (insert "later\n"))
+              (consult-jj-jj--run root "status")
+              (should (equal (consult-jj-export-test--ediff-at "+after")
+                             '("new\n" "after\n"))))
+          (kill-buffer buffer))))))
+
+(ert-deftest consult-jj-export-narrowed-modified-hunks-compare-full-historical-file ()
+  (consult-jj-history-test--with-repo
+    (let ((middle (make-string 20 ?x)))
+      (with-temp-file "example" (insert "old first\n" (mapconcat #'char-to-string middle "\n") "\nold last\n"))
+      (consult-jj-jj--run root "new")
+      (with-temp-file "example" (insert "new first\n" (mapconcat #'char-to-string middle "\n") "\nnew last\n"))
+      (consult-jj-jj--run root "new")
+      (let* ((commit (car (consult-jj-collect-commits root "@-")))
+             (buffer (consult-jj-export-test--open
+                      (lambda () (consult-jj-modified-hunks-in-commit commit)) "first")))
+        (unwind-protect
+            (with-current-buffer buffer
+              (should (derived-mode-p 'consult-jj-diff-mode))
+              (should (string-search "+new first" (buffer-string)))
+              (should-not (string-search "new last" (buffer-string)))
+              (pcase-let ((`(,before ,after) (consult-jj-export-test--ediff-at "+new first")))
+                (should (string-suffix-p "old last\n" before))
+                (should (string-suffix-p "new last\n" after))))
+          (kill-buffer buffer))))))
+
+(ert-deftest consult-jj-export-modified-file-prompt-in-revision ()
+  (consult-jj-history-test--with-repo
+    (with-temp-file "second" (insert "second file\n"))
+    (consult-jj-jj--run root "new")
+    (let ((buffer (consult-jj-export-test--open
+                   (lambda () (consult-jj-view-diff-in-revision "@-")) "second")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (derived-mode-p 'consult-jj-diff-mode))
+            (should (string-search "+second file" (buffer-string)))
+            (should-not (string-search "example" (buffer-string))))
+        (kill-buffer buffer)))))
+
+(ert-deftest consult-jj-export-inherited-conflict-blocks ()
+  (consult-jj-history-test--with-repo
+    (let ((middle "\nshared\nlines\nbetween\nblocks\nmore\nlines\n"))
+      (with-temp-file "example" (insert "base first" middle "base last\n"))
+      (consult-jj-jj--run root "new")
+      (with-temp-file "example" (insert "upper first" middle "upper last\n"))
+      (consult-jj-jj--run root "bookmark" "create" "upper")
+      (consult-jj-jj--run root "new" "@-")
+      (with-temp-file "example" (insert "lower first" middle "lower last\n"))
+      (consult-jj-jj--run root "new" "upper" "@")
+      (dolist (hunks '(nil t))
+        (let ((buffer (consult-jj-export-test--open
+                       (if hunks #'consult-jj-conflicted-hunks #'consult-jj-conflicted-files)
+                       (and hunks "last"))))
+          (unwind-protect
+              (with-current-buffer buffer
+                (should (derived-mode-p 'consult-jj-diff-mode))
+                (should (eq (not (null (string-search "-upper first" (buffer-string))))
+                            (not hunks)))
+                (should (string-search "+lower last" (buffer-string)))
+                (should (equal (consult-jj-export-test--ediff-at "+lower last")
+                               (list (concat "upper first" middle "upper last\n")
+                                     (concat "lower first" middle "lower last\n")))))
+            (kill-buffer buffer)))))))
+
+(ert-deftest consult-jj-export-operation-files-outlive-picker ()
+  (consult-jj-history-test--with-repo
+    (let ((buffer (consult-jj-export-test--open (lambda () (consult-jj-op-ediff "@-" "@")))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (derived-mode-p 'consult-jj-diff-mode))
+            (should (string-search "-before\n+after" (buffer-string)))
+            (should (equal (consult-jj-export-test--ediff-at "+after") '("before\n" "after\n"))))
+        (kill-buffer buffer)))))
+
+(ert-deftest consult-jj-op-show-ediff-uses-the-displayed-operation ()
+  (consult-jj-history-test--with-repo
+    (let ((buffer (consult-jj-op-show "@")))
+      (consult-jj-jj--run root "new" "root()")
+      (save-window-excursion
+        (switch-to-buffer buffer)
+        (should (derived-mode-p 'consult-jj-diff-mode))
+        (should buffer-read-only)
+        (should (string-prefix-p "snapshot working copy" (buffer-string)))
+        (should (equal (consult-jj-export-test--ediff-at "+after") '("before\n" "after\n")))
+        (goto-char (point-min))
+        (should-error (call-interactively (key-binding "e")) :type 'user-error)))))
+
+(ert-deftest consult-jj-op-show-distinguishes-the-same-path-in-two-changes ()
+  (consult-jj-history-test--with-repo
+    (dolist (version '("middle\n" "latest\n"))
+      (consult-jj-jj--run root "new")
+      (with-temp-file "example" (insert version)))
+    (consult-jj-jj--run root "new")
+    (consult-jj-jj--run root "abandon" "@--::@-")
+    (save-window-excursion
+      (switch-to-buffer (consult-jj-op-show "@"))
+      (should (equal (consult-jj-export-test--ediff-at "+latest") '("middle\n" "latest\n")))
+      (should (equal (consult-jj-export-test--ediff-at "+middle") '("after\n" "middle\n")))
+      (should-not (string-search "\0" (buffer-string))))))
+
+(ert-deftest consult-jj-export-operation-includes-file-mode-changes ()
+  (consult-jj-history-test--with-repo
+    (set-file-modes "example" #o755)
+    (consult-jj-jj--run root "status")
+    (let ((buffer (consult-jj-export-test--open (lambda () (consult-jj-op-ediff "@-" "@")))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (string-search "old mode 100644\nnew mode 100755" (buffer-string))))
+        (kill-buffer buffer)))))
+
+(ert-deftest consult-jj-export-marked-diff-hunk ()
+  (consult-jj-history-test--with-repo
+    (let ((middle (mapconcat #'number-to-string (number-sequence 1 20) "\n")))
+      (with-temp-file "example" (insert "old first\n" middle "\nold last\n"))
+      (consult-jj-jj--run root "new")
+      (with-temp-file "example" (insert "new first\n" middle "\nnew last\n"))
+      (consult-jj-jj--run root "status")
+      (let ((buffer (consult-jj-export-test--open
+                     (lambda () (consult-jj-diff-hunks (consult-jj-collect-modified-files root)))
+                     (kbd "C-n <f7>"))))
+        (unwind-protect
+            (with-current-buffer buffer
+              (should (derived-mode-p 'consult-jj-diff-mode))
+              (should (string-search "+new last" (buffer-string)))
+              (should-not (string-search "+new first" (buffer-string))))
+          (kill-buffer buffer))))))
+
+(ert-deftest consult-jj-export-modified-merge-file-compares-auto-merged-parents ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "new")
+    (with-temp-file "left" (insert "left parent\n"))
+    (consult-jj-jj--run root "bookmark" "create" "left")
+    (consult-jj-jj--run root "new" "@-")
+    (with-temp-file "right" (insert "right parent\n"))
+    (consult-jj-jj--run root "new" "left" "@")
+    (with-temp-file "right" (insert "merge edit\n"))
+    (let ((buffer (consult-jj-export-test--open #'consult-jj-modified-files)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (with-temp-file "right" (insert "after export\n"))
+            (consult-jj-jj--run root "status")
+            (should (equal (consult-jj-export-test--ediff-at "+merge edit")
+                           '("right parent\n" "merge edit\n"))))
+        (kill-buffer buffer)))))
+
+(ert-deftest consult-jj-export-multisided-conflict-has-a-file-comparison ()
+  (consult-jj-history-test--with-repo
+    (consult-jj-jj--run root "bookmark" "create" "base")
+    (dolist (side '("one" "two" "three"))
+      (consult-jj-jj--run root "new" "base")
+      (with-temp-file "example" (insert side "\n"))
+      (consult-jj-jj--run root "bookmark" "create" side))
+    (consult-jj-jj--run root "new" "one" "two" "three")
+    (let ((buffer (consult-jj-export-test--open #'consult-jj-conflicted-files)))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (string-search "first parent" (buffer-string)))
+            (pcase-let ((`(,before ,after) (consult-jj-export-test--ediff-at "diff --git")))
+              (should (equal before "one\n"))
+              (dolist (side '("one" "two" "three")) (should (string-search side after)))))
+        (kill-buffer buffer)))))
 
 (provide 'consult-jj-history-test)
 ;;; consult-jj-history-test.el ends here

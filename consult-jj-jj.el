@@ -475,16 +475,6 @@ new commit description.  When NO-EDIT is non-nil, do not edit the new commit."
     (sources destination placement root)
   (consult-jj-jj--rebase sources destination placement root 'revision))
 
-(defun consult-jj-jj--diff-files (files root &optional source-rev)
-  "Return the Git-format diff for FILES in SOURCE-REV under ROOT.
-SOURCE-REV defaults to the working-copy commit `@'."
-  (let ((filesets (consult-jj-jj--exact-filesets files root)))
-    (apply #'consult-jj-jj--run root
-           (append
-            (when source-rev '("--ignore-working-copy"))
-            (list "diff" "--git" "-r" (or source-rev "@") "--")
-            filesets))))
-
 (defun consult-jj-jj--restore-hunks
     (hunks &optional root source ignore-immutable)
   "Restore HUNKS from SOURCE under ROOT with one Jujutsu operation.

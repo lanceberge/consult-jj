@@ -36,6 +36,9 @@
 (declare-function consult-jj-conflicted-file-path "consult-jj-conflict")
 (declare-function consult-jj-jj--modified-files-from-hunks "consult-jj-jj")
 
+(defvar consult-jj-diff--hunk-comparisons (make-hash-table :test #'eq :weakness 'key)
+  "Map collected comparison hunks to their (OPERATION FROM TO).")
+
 (defvar consult-jj-diff--from nil "FROM revision of the active Diff browser.")
 (defvar consult-jj-diff--to nil "TO revision of the active Diff browser.")
 (defvar consult-jj-diff--root nil "Root of the active Diff browser.")
@@ -97,13 +100,10 @@ Either side can be nil for an addition or deletion."
   (let* ((pairs (consult-jj-diff--resolve-files files))
          (paths (delete-dups (delq nil (cl-loop for (left . right) in pairs
                                                 append (list left right))))))
-    (consult-jj--display-diff
-     (consult-jj-jj--stdout
-      consult-jj-diff--root
-      (append (list "--ignore-working-copy" "diff" "--git"
-                    "--from" consult-jj-diff--from "--to" consult-jj-diff--to "--")
-              (mapcar #'consult-jj-jj--file-pattern paths)))
-     consult-jj-hunk-diff-buffer-name consult-jj-diff--root)))
+    (consult-jj-diff--display-hunks
+     (consult-jj-diff--read-hunks consult-jj-diff--root consult-jj-diff--from consult-jj-diff--to
+                                 (mapcar #'consult-jj-jj--file-pattern paths))
+     consult-jj-diff--root)))
 
 (defun consult-jj-diff--pick-file ()
   "Return the path selected by `consult-jj-find-file-command'."
@@ -172,11 +172,55 @@ Either side can be nil for an addition or deletion."
 
 (defun consult-jj-diff--collect-files (root _tier revisions)
   "Collect changed files under ROOT for ordered REVISIONS."
-  (let* ((diff (consult-jj-jj--run
-                root "--ignore-working-copy" "diff" "--git"
-                "--from" (car revisions) "--to" (cdr revisions)))
-         (hunks (consult-jj-diff-parse-diff diff root)))
-    (consult-jj-jj--modified-files-from-hunks hunks nil nil)))
+  (consult-jj-jj--modified-files-from-hunks
+   (consult-jj-diff--read-hunks root (car revisions) (cdr revisions)) nil nil))
+
+(defun consult-jj-diff--read-hunks (root from to &optional filesets)
+  "Read hunks between FROM and TO under ROOT, restricted to FILESETS.
+With nil FROM, read the change introduced by TO relative to its parents."
+  (let* ((operation (consult-jj-jj--run root "--ignore-working-copy" "op" "log"
+                                        "--no-graph" "-n1" "-T" "id"))
+         (comparison (list operation from to))
+         (diff (consult-jj-jj--stdout
+                root (append (list "--at-operation" operation "diff" "--git")
+                             (consult-jj-diff--revision-args from to) '("--") filesets)))
+         (hunks (consult-jj-diff-parse-diff diff root (unless from to))))
+    (dolist (hunk hunks)
+      (puthash hunk comparison consult-jj-diff--hunk-comparisons))
+    hunks))
+
+(defun consult-jj-diff--revision-args (from to)
+  "Return jj diff arguments for an explicit comparison or TO's introduced change."
+  (if from (list "--from" from "--to" to) (list "-r" to)))
+
+(declare-function consult-jj-ediff--staged-comparison "consult-jj-ediff")
+(defvar consult-jj-jj--hunk-snapshots)
+
+(defun consult-jj-diff--hunk-section (hunks root &optional context)
+  "Render selected HUNKS of one file, retaining its full comparison for Ediff."
+  (let* ((hunk (car hunks))
+         (old (consult-jj-hunk-old-path hunk))
+         (new (consult-jj-hunk-new-path hunk))
+         (comparison (gethash hunk consult-jj-diff--hunk-comparisons))
+         (revisions (or (cdr comparison) context))
+         (operation (car comparison))
+         (from (car revisions))
+         (to (or (cadr revisions)
+                 (cadr (gethash hunk consult-jj-jj--hunk-snapshots))
+                 (consult-jj-hunk-source-rev hunk)))
+         (command (append (if operation (list "--at-operation" operation) '("--ignore-working-copy"))
+                          '("diff")
+                          (consult-jj-diff--revision-args from to)
+                          (mapcar #'consult-jj-jj--file-pattern
+                                  (delete-dups (delq nil (list old new)))))))
+    (propertize
+     (consult-jj-hunk->diff
+      (cl-stable-sort (copy-sequence hunks) #'<
+                      :key (lambda (item) (or (consult-jj-hunk-new-start item) 0))))
+     'consult-jj-ediff
+     (lambda ()
+       (require 'consult-jj-ediff)
+       (consult-jj-ediff--staged-comparison root command nil old new (or from "parents") to)))))
 
 (defun consult-jj-diff--file-candidates (files &optional context)
   "Present comparison FILES in source order with CONTEXT."
@@ -276,10 +320,16 @@ Either side can be nil for an addition or deletion."
                                   (consult-jj-modified-file-hunks file)))
                                targets)
                   targets)))
-    (consult-jj--display-diff
-     (consult-jj-hunk->diff hunks)
-     consult-jj-hunk-diff-buffer-name
-     (or root consult-jj-diff--root (consult-jj--root)))))
+    (consult-jj-diff--display-hunks hunks (or root consult-jj-diff--root (consult-jj--root))
+                                    (list consult-jj-diff--from consult-jj-diff--to))))
+
+(defun consult-jj-diff--display-hunks (hunks root &optional context)
+  "Show HUNKS in the persistent diff buffer with Ediff for each file.
+CONTEXT supplies fallback revisions for hunks without a recorded comparison."
+  (consult-jj--display-diff
+   (mapconcat (lambda (group) (consult-jj-diff--hunk-section (cdr group) root context))
+              (seq-group-by #'consult-jj-hunk-file-header hunks) "")
+   consult-jj-hunk-diff-buffer-name root #'consult-jj-diff-mode))
 
 ;;;###autoload
 (defun consult-jj-diff-revert (targets &optional from to root)
@@ -332,7 +382,7 @@ SOURCE-REV is stamped onto every returned hunk and defaults to `@'.
 ROOT is accepted as collection context but is not retained by targets."
   (mapcan (lambda (block)
             (consult-jj-diff--parse-file-block block root source-rev))
-          (consult-jj-diff--split-files (split-string diff "\n"))))
+          (consult-jj-diff--split-files (split-string (string-remove-suffix "\n" diff) "\n"))))
 
 (defun consult-jj-diff--split-files (lines)
   "Split diff LINES into per-file blocks, each starting at a `diff --git' line."

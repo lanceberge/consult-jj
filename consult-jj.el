@@ -1003,7 +1003,17 @@ prompt for a source commit and browse the files introduced by that commit."
     (consult-jj--browse-modified-files (consult-jj--root) "@" initial-narrow)))
 
 (defun consult-jj--browse-modified-files (root source-rev &optional initial-narrow)
-  "Browse files modified by SOURCE-REV under ROOT with INITIAL-NARROW active."
+  "Visit a file modified by SOURCE-REV under ROOT with INITIAL-NARROW active."
+  (when-let* ((selected (consult-jj--read-modified-file root source-rev initial-narrow))
+              (path (consult-jj--modified-file-path selected))
+              (revision (consult-jj-modified-file-source-rev selected)))
+    (let ((default-directory root))
+      (if (equal revision "@")
+          (find-file (expand-file-name path root))
+        (consult-jj-show-file-in-revision revision path)))))
+
+(defun consult-jj--read-modified-file (root source-rev &optional initial-narrow)
+  "Read a structured file modified by SOURCE-REV under ROOT."
   (let* ((root (file-name-as-directory root))
          (default-directory root)
          (files
@@ -1011,7 +1021,7 @@ prompt for a source commit and browse the files introduced by that commit."
               (consult-jj-collect-modified-files root)
             (consult-jj-collect-modified-files root source-rev))))
     (if (null files)
-        (message "No modified files found.")
+        (progn (message "No modified files found.") nil)
       (let* ((groups
               (mapcar
                (lambda (file)
@@ -1026,33 +1036,27 @@ prompt for a source commit and browse the files introduced by that commit."
               (mapcar
                (lambda (file)
                  (consult-jj--modified-file-candidate file root))
-               files))
-             (selected (consult--read
-                        (consult-jj--live-candidate-collection
-                         candidates root 'modified-file nil
-                         #'consult-jj--collect-session-modified-files
-                         #'consult-jj--present-session-files
-                         source-rev
-                         (unless (equal source-rev "@") #'consult-jj--live-file-source))
-                        :prompt "Modified files: "
-                        :async-wrap #'consult-jj--async-wrap
-                        :category 'consult-jj-modified-file
-                        :require-match t
-                        :sort nil
-                        :narrow '(:keys ((?c . "Conflicted"))
-                                        :predicate consult-jj--conflicted-file-candidate-p)
-                        :initial-narrow initial-narrow
-                        :lookup #'consult-jj--lookup-modified-file
-                        :state
-                        (consult-jj--modified-file-preview-state
-                         groups root source-rev)
-                        :history 'file-name-history)))
-        (when selected
-          (let ((path (consult-jj--modified-file-path selected))
-                (revision (consult-jj-modified-file-source-rev selected)))
-            (if (equal revision "@")
-                (find-file (expand-file-name path root))
-              (consult-jj-show-file-in-revision revision path))))))))
+               files)))
+        (consult--read
+         (consult-jj--live-candidate-collection
+          candidates root 'modified-file nil
+          #'consult-jj--collect-session-modified-files
+          #'consult-jj--present-session-files
+          source-rev
+          (unless (equal source-rev "@") #'consult-jj--live-file-source))
+         :prompt "Modified files: "
+         :async-wrap #'consult-jj--async-wrap
+         :category 'consult-jj-modified-file
+         :require-match t
+         :sort nil
+         :narrow '(:keys ((?c . "Conflicted"))
+                         :predicate consult-jj--conflicted-file-candidate-p)
+         :initial-narrow initial-narrow
+         :lookup #'consult-jj--lookup-modified-file
+         :state
+         (consult-jj--modified-file-preview-state
+          groups root source-rev)
+         :history 'file-name-history)))))
 
 ;;;###autoload
 (defun consult-jj-modified-hunks-in-commit (&optional commit)
@@ -1151,20 +1155,14 @@ Interactively, read either missing value from the current project."
           (or revision (consult-jj-read-revision "Revision: " root)))
     (when revision
       (setq revision (consult-jj--revision-id revision))
-      (setq file
-            (or file
-                (consult-jj--read-modified-file-at-revision revision root)))
-      (when file
-        (let ((diff
-               (consult-jj-jj--diff-files
-                (list file) root revision)))
-          (if (string-empty-p diff)
-              (progn
-                (message "No change found for `%s' at revision `%s'."
-                         file revision)
-                nil)
-            (consult-jj--display-diff
-             diff consult-jj-hunk-diff-buffer-name root)))))))
+      (let ((hunks (if file
+                       (consult-jj-diff--read-hunks
+                        root nil revision (consult-jj-jj--exact-filesets (list file) root))
+                     (when-let* ((selected (consult-jj--read-modified-file root revision)))
+                       (consult-jj-modified-file-hunks selected)))))
+        (cond (hunks (consult-jj-diff--display-hunks hunks root))
+              (file (message "No change found for `%s' at revision `%s'." file revision)
+                    nil))))))
 
 ;;;###autoload
 (defun consult-jj-view-file-in-revision (&optional revision file root)
@@ -2001,14 +1999,6 @@ For plain file paths use SOURCE-REV."
     (view-mode 1)
     (goto-char (point-min))
     (current-buffer)))
-
-(defun consult-jj--read-modified-file-at-revision (revision root)
-  "Read one file modified by REVISION under ROOT."
-  (let ((files (consult-jj-collect-files root revision)))
-    (if files
-        (completing-read "Modified file at revision: " files nil t)
-      (message "No modified files found at revision `%s'." revision)
-      nil)))
 
 (defun consult-jj--group-hunks-by-file (hunks root)
   "Group HUNKS by absolute preview path under ROOT, preserving order."
