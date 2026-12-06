@@ -1,4 +1,4 @@
-;;; -*- lexical-binding: t -*-
+;;; consult-jj-test.el --- Revision commands and picker tests -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'ert-x)
@@ -60,10 +60,17 @@
                      (consult-jj-modified-file-create :after-path "two"
                                                       :conflicted-p t)))
         (consult-async-split-style 'perl)
-        (consult-jj-modified-files-preview-style 'none))
+        (consult-jj-modified-files-preview-style 'none)
+        (consult-jj-conflicted-files-preview-style 'none))
     (cl-letf (((symbol-function 'consult-jj--root) (lambda () default-directory))
               ((symbol-function 'consult-jj-collect-modified-files)
-               (lambda (_root) files)))
+               (lambda (_root) files))
+              ((symbol-function 'consult-jj-conflict--files)
+               (lambda (root paths source)
+                 (should (equal root default-directory))
+                 (should-not paths)
+                 (should (equal source "@"))
+                 (list (consult-jj-conflicted-file-create :path "two" :source-rev "@")))))
       (cl-flet ((prompt-state-after (keys &optional command)
                   (catch 'state
                     (minibuffer-with-setup-hook

@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -59,7 +58,9 @@ Sources may be omitted, reordered, or extended without advice."
 
 ;;;###autoload
 (defun consult-jj-revision ()
-  "Select a Jujutsu revision and create a new child commit there."
+  "Choose a Jujutsu revision and run its source's action.
+With the default commit, bookmark, and tag sources, create a child
+of the selected revision.  See `consult-jj-revision-sources'."
   (interactive)
   (let ((root (file-name-as-directory (expand-file-name (consult-jj--root)))))
     (consult-jj-revision--select
@@ -203,9 +204,9 @@ Use the standard commit source when SOURCES contains only other categories."
              sink)))
 
 (defun consult-jj--revision-id (revision)
-  "Return the exact Jujutsu revision identity carried by REVISION.
-Bookmark and Tag candidates retain their live symbolic revisions.  Commit
-candidates identify the exact selected commit version."
+  "Return the Jujutsu argument for REVISION.
+Commits use the selected version's full ID.  Bookmarks and tags keep
+their symbolic names.  Revision strings pass through unchanged."
   (cond
    ((stringp revision) revision)
    ((consult-jj-bookmark-p revision)

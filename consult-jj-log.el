@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -156,9 +155,9 @@ Numeric prefixes have no meaning and signal a `user-error'."
 ;;;###autoload
 (defun consult-jj-timemachine (&optional file prefix)
   "Browse commits modifying FILE in the invoking Jujutsu repository.
-Interactively, use the current buffer's visited file.  With a universal
-PREFIX, choose a file from the current project's files.  File previews
-start at the invoking buffer's line and column when possible."
+Select a commit to display the patch it introduced for FILE.
+Interactively, use the visited file.  With a universal PREFIX, choose a
+project file.  File previews start at the current line when possible."
   (interactive (list nil current-prefix-arg))
   (when (integerp prefix)
     (user-error "consult-jj: Numeric prefixes are not valid for file history"))
@@ -193,13 +192,15 @@ start at the invoking buffer's line and column when possible."
 
 ;;;###autoload
 (defun consult-jj-log-expand ()
-  "Expand the active or replacing commit log by one revset tier."
+  "Show the next broader revset in `consult-jj-log-revsets'.
+Outside the log picker, reopen it one tier above the last used tier."
   (interactive)
   (consult-jj-log--move-tier 1))
 
 ;;;###autoload
 (defun consult-jj-log-shrink ()
-  "Shrink the active or replacing commit log by one revset tier."
+  "Show the next narrower revset in `consult-jj-log-revsets'.
+Outside the log picker, reopen it one tier below the last used tier."
   (interactive)
   (consult-jj-log--move-tier -1))
 
@@ -442,7 +443,7 @@ repository in `default-directory'."
     (style (user-error "consult-jj: Invalid log preview style `%s'" style))))
 
 (defun consult-jj-log--file-preview-state (root)
-  "Return a transient preview state for file-history entries."
+  "Return a transient preview state for file-history entries in ROOT."
   (pcase consult-jj-timemachine-preview-style
     ('none nil)
     ('contents

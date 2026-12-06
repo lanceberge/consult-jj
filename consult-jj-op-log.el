@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -37,6 +36,7 @@
 
 (defcustom consult-jj-op-log-counts '(50 100 200 all)
   "Ordered count tiers used by `consult-jj-op-log'.
+Use M-+ to show more operations in the picker and M-- to show fewer.
 Numeric entries must be positive and strictly increasing.  The final entry
 must be `all'."
   :type '(repeat
@@ -148,9 +148,10 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
 ;;;###autoload
 (defun consult-jj-undo (&optional prefix)
   "Undo the last Jujutsu operation.
-Without PREFIX, undo one operation without confirmation.  A positive numeric
-PREFIX undoes that many operations after confirmation.  Zero and a universal
-prefix mean one operation.  A negative prefix delegates to `consult-jj-redo'."
+With positive numeric PREFIX, undo that many.  Zero and a universal prefix
+also mean one.  An undo with an explicit prefix asks for confirmation if
+`consult-jj-undo-prefix-arg-confirm' is enabled.
+A negative prefix uses `consult-jj-redo' and its confirmation setting."
   (interactive "P")
   (let ((count (consult-jj-op-log--prefix-count prefix)))
     (if (< count 0)
@@ -161,9 +162,10 @@ prefix mean one operation.  A negative prefix delegates to `consult-jj-redo'."
 ;;;###autoload
 (defun consult-jj-redo (&optional prefix)
   "Redo the most recently undone Jujutsu operation.
-Without PREFIX, redo one operation without confirmation.  A positive numeric
-PREFIX redoes that many operations after confirmation.  Zero and a universal
-prefix mean one operation.  A negative prefix delegates to `consult-jj-undo'."
+With positive numeric PREFIX, redo that many.  Zero and a universal prefix
+also mean one.  A redo with an explicit prefix asks for confirmation if
+`consult-jj-redo-prefix-arg-confirm' is enabled.
+A negative prefix uses `consult-jj-undo' and its confirmation setting."
   (interactive "P")
   (let ((count (consult-jj-op-log--prefix-count prefix)))
     (if (< count 0)
@@ -241,20 +243,22 @@ PREFIX uses that exact count.  A universal PREFIX starts with all operations."
 
 ;;;###autoload
 (defun consult-jj-op-log-expand ()
-  "Expand the active or replacing operation log by one count tier."
+  "Show the next larger count in `consult-jj-op-log-counts'.
+Outside the operation picker, reopen it one tier above the last used count."
   (interactive)
   (consult-jj-op-log--move-count 1))
 
 ;;;###autoload
 (defun consult-jj-op-log-shrink ()
-  "Shrink the active or replacing operation log by one count tier."
+  "Show the next smaller count in `consult-jj-op-log-counts'.
+Outside the operation picker, reopen it one tier below the last used count."
   (interactive)
   (consult-jj-op-log--move-count -1))
 
 ;;;###autoload
 (defun consult-jj-op-show (&optional operation)
   "Inspect OPERATION in a reusable read-only buffer.
-OPERATION may be a `consult-jj-operation' object or a full operation ID.
+OPERATION may be an operation candidate or an operation string accepted by jj.
 Interactively, prompt for an operation when OPERATION is omitted."
   (interactive)
   (let* ((root (consult-jj--root))
@@ -275,8 +279,8 @@ Interactively, prompt for an operation when OPERATION is omitted."
 ;;;###autoload
 (defun consult-jj-op-diff (&optional from to)
   "Compare operation FROM with operation TO in a reusable read-only buffer.
-FROM and TO may each be a `consult-jj-operation' object or a full operation
-ID.  Interactively, prompt for either missing operation."
+FROM and TO can be operation candidates or operation strings accepted by jj.
+Interactively, choose the two operations in order."
   (interactive)
   (consult-jj-op-log--compare
    from to
@@ -288,16 +292,16 @@ ID.  Interactively, prompt for either missing operation."
       left right consult-jj-op-diff-buffer-name))))
 
 (defun consult-jj-op-log--exact-id (root operation)
-  "Pin a symbolic OPERATION before displaying a persistent comparison."
+  "Resolve symbolic OPERATION in ROOT to an exact ID for display."
   (if (string-match-p (rx string-start (= 128 hex-digit) string-end) operation)
       operation
     (consult-jj-jj--run root "--at-operation" operation "op" "log" "--no-graph" "-n1" "-T" "id")))
 
 (defun consult-jj-op-log--mark-file (start commit root command from to)
-  "Attach the Ediff comparison to the patch at START and move past it."
+  "Attach an Ediff comparison for COMMIT to the patch at START."
   (forward-line)
   (let* ((end (if (re-search-forward
-                   (rx bol (or "diff --git " eol (seq (any "+-") " " "\0"))) nil t)
+                   (rx bol (or "diff --git " eol (seq (in "+-") " " "\0"))) nil t)
                   (match-beginning 0) (point-max)))
          (header (save-excursion
                    (goto-char start)
@@ -314,7 +318,7 @@ ID.  Interactively, prompt for either missing operation."
     (goto-char end)))
 
 (defun consult-jj-op-log--display-comparison (root command from to name)
-  "Display jj COMMAND in NAME with Ediff for each file in each changed commit."
+  "Display jj COMMAND from ROOT in buffer NAME with file-level Ediff."
   (let* ((summary (consult-jj-jj--run root "config" "get" "templates.commit_summary"))
          ;; An operation can change the same path in several commits. Frame the
          ;; full ID independently of the user's visible commit summary.
@@ -335,7 +339,7 @@ ID.  Interactively, prompt for either missing operation."
       (consult-jj--display-diff (buffer-string) name root #'consult-jj-op-mode))))
 
 (defun consult-jj-op-log--compare (from to action)
-  "Read missing operations and call ACTION with the root and both IDs."
+  "Read missing FROM and TO operations and call ACTION with ROOT and their IDs."
   (let* ((root (consult-jj--root))
          (default-directory root)
          (operations
@@ -365,10 +369,11 @@ file versions provided by `jj op diff', including changes outside @."
 
 ;;;###autoload
 (defun consult-jj-op-revert (&optional operation confirmed)
-  "Apply the inverse of OPERATION while retaining later changes.
-OPERATION may be a `consult-jj-operation' object or a full operation ID.
-CONFIRMED non-nil means that Lisp callers have already confirmed the
-operation."
+  "Revert OPERATION while retaining later work.
+OPERATION may be an operation candidate or an operation string accepted by jj.
+Interactively, prompt for an operation and ask for confirmation if
+`consult-jj-op-revert-confirm' is non-nil.
+With CONFIRMED non-nil, skip confirmation."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
@@ -393,17 +398,12 @@ operation."
 ;;;###autoload
 (defun consult-jj-op-restore (&optional operation confirmed)
   "Restore the entire repository state recorded by OPERATION.
-OPERATION may be a `consult-jj-operation' object or a full operation ID.
-CONFIRMED non-nil means that Lisp callers have already confirmed the
-operation.  Otherwise, confirmation follows `consult-jj-op-restore-confirm'.
-
-Interactively, read one structured operation when OPERATION is nil.  Run plain
-`jj op restore OPERATION' with the full operation ID, preserving Jujutsu's
-default repository and remote-tracking scope.  After success, emit one
-`consult-jj-commit-modified-hook' notification for the current project.
-Refusal, cancelled selection, and Jujutsu errors do not notify.
-
-This command does not interpret a prefix argument."
+OPERATION may be an operation candidate or an operation string accepted by jj.
+Interactively, choose an operation.  Confirmation follows
+`consult-jj-op-restore-confirm' unless CONFIRMED is non-nil.
+The restore uses the default scope of `jj op restore', including
+remote-tracking state.  The command runs
+`consult-jj-commit-modified-hook' after a successful restore."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)

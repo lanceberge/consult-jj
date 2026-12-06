@@ -98,7 +98,8 @@
                           (user-error "This version has no recorded operation"))))
 
 (defun consult-jj-evolog-interdiff (from to history)
-  "Compare FROM and TO, reading a missing TO from HISTORY."
+  "Compare the patches of evolution entries FROM and TO.
+Choose TO from HISTORY when it is omitted."
   (let* ((root (consult-jj--root))
          (default-directory root))
     (when-let* ((to (or to (consult-jj-evolog--read root history "Compare to version: " from))))
@@ -110,9 +111,10 @@
 
 ;;;###autoload
 (defun consult-jj-evolog (&optional revision)
-  "Browse historical versions of REVISION and visit a selected rewrite's patch.
-Default to @.  With a prefix argument, prompt for a revision.
-See `consult-jj-evolog-preview-style' and `consult-jj-evolog-buffer-name'."
+  "Browse versions of REVISION and display the selected version's patch.
+Interactively, use `@'.  With a prefix, choose a revision.
+REVISION can be a commit, bookmark, tag, or revset string.  Bookmark and
+tag candidates must carry a single commit target."
   (interactive (list (when current-prefix-arg (consult-jj-read-revision))))
   (let* ((root (consult-jj--root))
          (default-directory root)

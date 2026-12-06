@@ -1,6 +1,9 @@
 ;;; consult-jj-diff-test.el --- Tests for the Git-format diff parser -*- lexical-binding: t; -*-
 
 ;;; Commentary:
+
+;; Cover diff parsing and the resulting file and hunk metadata.
+
 ;;; Code:
 
 (require 'ert)

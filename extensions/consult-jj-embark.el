@@ -616,8 +616,8 @@
     (&rest args &key run action candidates target &allow-other-keys)
   "Run an Embark action after adapting its annotated change targets.
 RUN receives ARGS with CANDIDATES replaced by structured targets.  The wrapped
-ACTION receives their first source revision once through `:source-rev'.  No
-repository root crosses the Embark seam."
+ACTION receives their source revision through `:source-rev' and resolves
+the repository root itself."
   (let* ((targets
           (mapcar #'consult-jj-embark--change-target
                   (or candidates (list target))))

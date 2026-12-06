@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -70,8 +69,9 @@ name."
   :group 'consult-jj)
 
 (defcustom consult-jj-workspace-sparse-patterns 'copy
-  "Sparse-pattern policy used when creating a workspace.
-The value is `copy', `full', or `empty'."
+  "Which files to populate in a new workspace.
+`copy' uses the current workspace's sparse patterns, `full' includes
+all files, and `empty' starts with no files."
   :type '(choice (const copy) (const full) (const empty))
   :group 'consult-jj)
 
@@ -82,9 +82,10 @@ When nil, do not invoke a follow-up command."
   :group 'consult-jj)
 
 (defcustom consult-jj-workspace-forget-delete-dir nil
-  "Whether workspace forgetting also deletes eligible directories.
-Nil preserves every directory.  The value `prompt' asks once per eligible
-directory, and t deletes every eligible directory without prompting."
+  "Whether to delete workspace directories when forgetting workspaces.
+Only known, existing workspace roots can be deleted.  The directory
+hosting the Jujutsu repository is protected when its root is known.
+Nil keeps directories, `prompt' asks about each, and t deletes them."
   :type '(choice (const :tag "Preserve directories" nil)
                  (const :tag "Prompt for each directory" prompt)
                  (const :tag "Delete eligible directories" t))
@@ -107,7 +108,7 @@ The hook runs with no arguments."
    "\",\\\"target\\\":\","
    (consult-jj-jj--commit-record-template "target")
    ", \"}\", \"\\t\", json(root), \"\\n\")")
-  "Template used to serialize `jj workspace list' records as JSON lines.")
+  "Template for a workspace JSON record and its root, separated by a tab.")
 
 (defvar consult-jj--workspace-modified-root nil
   "Invoking workspace root for the current workspace notification.")
@@ -154,9 +155,9 @@ When LIVE-ROOT is non-nil, register a refreshable workspace session there."
 
 ;;;###autoload
 (defun consult-jj-workspace-select (&optional workspace)
-  "Select WORKSPACE using `consult-jj-workspace-select-command'.
-Interactively, read a workspace from the current project.  When the option is
-nil, return WORKSPACE."
+  "Run `consult-jj-workspace-select-command' in WORKSPACE's root.
+Interactively, choose an attached workspace.  When called with a WORKSPACE
+candidate and the command is nil, return that candidate."
   (interactive)
   (if (null workspace)
       (consult-jj-workspace-list)
@@ -168,7 +169,8 @@ nil, return WORKSPACE."
 
 ;;;###autoload
 (defun consult-jj-workspace-list ()
-  "Select and visit an attached Jujutsu workspace in the current project."
+  "Browse attached Jujutsu workspaces in the current repository.
+Run `consult-jj-workspace-select-command' in the chosen workspace when set."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
@@ -182,10 +184,11 @@ nil, return WORKSPACE."
 
 ;;;###autoload
 (defun consult-jj-workspace-forget (&optional targets current)
-  "Forget the structured workspace TARGETS collectively.
-Interactively, read one workspace.  A single universal prefix sets CURRENT
-and targets the workspace at the invoking project root.  Directory cleanup
-follows `consult-jj-workspace-forget-delete-dir'."
+  "Detach a list of workspace TARGETS from the repository.
+Interactively, choose one workspace.  A universal prefix sets CURRENT,
+selecting the workspace at the invoking project root.  Confirm before
+detaching a workspace named `default'.
+See `consult-jj-workspace-forget-delete-dir' for directory cleanup."
   (interactive (list nil (equal current-prefix-arg '(4))))
   (let* ((root
           (file-name-as-directory
@@ -247,8 +250,10 @@ follows `consult-jj-workspace-forget-delete-dir'."
 ;;;###autoload
 (defun consult-jj-workspace-add (&optional sparse-patterns)
   "Add a Jujutsu workspace using SPARSE-PATTERNS.
-Interactively, prompt for its logical name and destination.  With nil
-SPARSE-PATTERNS, use `consult-jj-workspace-sparse-patterns'."
+Interactively, ask for a name and destination.  With
+`consult-jj-use-workspace-dir-noconfirm', use the proposed destination.
+SPARSE-PATTERNS can be `copy', `full', or `empty'.  When nil, use
+`consult-jj-workspace-sparse-patterns'."
   (interactive)
   (let* ((policy (or sparse-patterns
                      consult-jj-workspace-sparse-patterns))
@@ -368,7 +373,7 @@ otherwise read one attached workspace."
   targets)
 
 (defun consult-jj-workspace--approve-forget-targets (workspaces)
-  "Return WORKSPACES approved by logical-name policy."
+  "Return WORKSPACES, asking for confirmation for any named `default'."
   (cl-remove-if
    (lambda (workspace)
      (and
@@ -515,7 +520,8 @@ otherwise read one attached workspace."
     (get-text-property 0 'consult-jj-workspace candidate)))
 
 (defun consult-jj-workspace--parse (line)
-  "Parse one JSON workspace record from LINE."
+  "Parse the workspace record and root separated by a tab in LINE.
+The record is JSON.  The root is a JSON string or a Jujutsu root error."
   (pcase-let* ((`(,record-json ,root-json)
                 (split-string line "\t"))
                (record

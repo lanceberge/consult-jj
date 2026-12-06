@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -61,8 +60,7 @@ rows used by the optional two-line commit presentation."
   local-refs)
 
 (defun consult-jj--commit-id (commit)
-  "Return the exact commit ID represented by COMMIT.
-COMMIT may be a structured Commit candidate or a raw revision string."
+  "Return COMMIT's full ID, or pass a revision string through unchanged."
   (cond
    ((stringp commit) commit)
    ((consult-jj-commit-p commit)

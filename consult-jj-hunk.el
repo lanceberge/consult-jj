@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -39,9 +38,7 @@ conflicted in the selected revision."
 
 (defun consult-jj-hunk-create (&rest arguments)
   "Create a modified hunk from keyword ARGUMENTS.
-An omitted or nil `:source-rev' is normalized to `@'.  The obsolete `:root'
-keyword is accepted but ignored so repository context is never retained in
-the target."
+`:source-rev' defaults to `@'.  The obsolete `:root' keyword is ignored."
   (setq arguments (copy-sequence arguments))
   (cl-remf arguments :root)
   (unless (plist-get arguments :source-rev)
@@ -104,7 +101,7 @@ error if any hunk is not `supported'."
         (last-header nil))
     (dolist (hunk hunks)
       (unless (consult-jj-hunk-supported hunk)
-        (error "consult-jj: hunk for `%s' is not patchable (%s)"
+        (error "Consult-jj: hunk for `%s' is not patchable (%s)"
                (consult-jj-hunk-preview-path hunk)
                (consult-jj-hunk-status hunk)))
       (let ((file-header (consult-jj-hunk-file-header hunk)))

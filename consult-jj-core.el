@@ -2,9 +2,10 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
+
+;; Locate the current project root for consult-jj commands.
 
 ;;; Code:
 

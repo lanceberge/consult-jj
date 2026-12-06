@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -193,6 +192,7 @@ interfaces."
       (copy-sequence candidates))))
 
 (defun consult-jj--async-wrap (async)
+  "Wrap ASYNC with Consult's dynamic completion and refresh stages."
   (consult--async-pipeline
    async
    (consult--async-indicator)

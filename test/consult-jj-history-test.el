@@ -1,4 +1,4 @@
-;;; consult-jj-history-test.el --- Operation and evolution history tests -*- lexical-binding: t; -*-
+;;; consult-jj-history-test.el --- History, Ediff, and Embark export tests -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'ert-x)

@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -208,6 +207,7 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
     bookmarks))
 
 (defun consult-jj-jj--collect-bookmark-working-copy-distances (bookmarks root)
+  "Add working-copy distance metadata to BOOKMARKS collected in ROOT."
   (let ((counts (make-hash-table :test #'equal)))
     (dolist (bookmark bookmarks)
       (when-let* ((commit (consult-jj-bookmark-target-commit bookmark))
@@ -315,9 +315,9 @@ When IGNORE-IMMUTABLE is non-nil, allow rewriting an immutable commit."
                       (after . "--insert-after")
                       (before . "--insert-before")))))
     (unless (memq placement '(nil onto after before))
-      (error "consult-jj: invalid duplicate placement `%s'" placement))
+      (error "Consult-jj: invalid duplicate placement `%s'" placement))
     (when (and placement (null destination))
-      (error "consult-jj: duplicate placement requires a destination"))
+      (error "Consult-jj: duplicate placement requires a destination"))
     (apply #'consult-jj-jj--run root
            (append
             (list "duplicate" source)
@@ -370,7 +370,7 @@ SOURCE-REV defaults to the working-copy commit `@'."
              "--template" consult-jj-jj--modified-changes-template))))
          (separator (string-match "\0" output)))
     (unless separator
-      (error "consult-jj: malformed modified-change snapshot"))
+      (error "Consult-jj: malformed modified-change snapshot"))
     (let* ((metadata
             (json-parse-string
              (substring output 0 separator)
@@ -444,7 +444,7 @@ new commit description.  When NO-EDIT is non-nil, do not edit the new commit."
                     '((after . "--insert-after")
                       (before . "--insert-before")))))
     (unless (memq placement '(nil onto after before))
-      (error "consult-jj: invalid new placement `%s'" placement))
+      (error "Consult-jj: invalid new placement `%s'" placement))
     (apply #'consult-jj-jj--run root
            (append
             (list "new")
@@ -468,9 +468,9 @@ new commit description.  When NO-EDIT is non-nil, do not edit the new commit."
                     '((source . "--source")
                       (revision . "--revision")))))
     (unless placement-flag
-      (error "consult-jj: invalid rebase placement `%s'" placement))
+      (error "Consult-jj: invalid rebase placement `%s'" placement))
     (unless selection-flag
-      (error "consult-jj: invalid rebase selection `%s'" selection))
+      (error "Consult-jj: invalid rebase selection `%s'" selection))
     (apply #'consult-jj-jj--run root "rebase"
            (append (cl-mapcan (lambda (revision)
                                 (list selection-flag revision))
@@ -479,6 +479,7 @@ new commit description.  When NO-EDIT is non-nil, do not edit the new commit."
 
 (defun consult-jj-jj--rebase-revisions
     (sources destination placement root)
+  "Rebase SOURCES relative to DESTINATION using PLACEMENT in ROOT."
   (consult-jj-jj--rebase sources destination placement root 'revision))
 
 (defun consult-jj-jj--restore-hunks
@@ -550,7 +551,7 @@ conflicts introduced by the operation."
        (pcase description-policy
          ('destination '("--use-destination-message"))
          ((pred stringp) (list "--message" description-policy))
-         (_ (error "consult-jj: invalid squash description policy `%s'"
+         (_ (error "Consult-jj: invalid squash description policy `%s'"
                    description-policy))))))
    source))
 
@@ -615,7 +616,7 @@ When ALLOW-UNRESOLVED is non-nil, return nil if there is no unique successor."
      ((and successors (null (cdr successors))) (car successors))
      (allow-unresolved nil)
      (successors
-      (user-error "Commit %s has multiple visible successors. Select a revision again" commit-id))
+      (user-error "Commit %s has multiple visible successors.  Select a revision again" commit-id))
      (t (user-error "Commit %s has no visible successor" commit-id)))))
 
 (defun consult-jj-jj--revision-change-id (revision root)
@@ -633,7 +634,7 @@ When ALLOW-UNRESOLVED is non-nil, return nil if there is no unique successor."
     "change_id.shortest() ++ \"\\n\"")))
 
 (defun consult-jj-jj--revision-immutable-p (revision root)
-  "Return non-nil when REVISION contains an immutable commit under ROOT."
+  "Return non-nil if REVISION includes an immutable commit in ROOT."
   (string-match-p
    "^true$"
    (consult-jj-jj--run
@@ -702,15 +703,15 @@ PATCH-DIRECTION is `forward' when the command's editor starts at the parent
 tree and `reverse' when it starts at the complete changed tree.  SOURCE
 defaults to the working-copy commit `@'."
   (unless root
-    (error "consult-jj: hunk operation requires repository context"))
+    (error "Consult-jj: hunk operation requires repository context"))
   (unless (memq patch-direction '(forward reverse))
-    (error "consult-jj: invalid patch direction `%s'" patch-direction))
+    (error "Consult-jj: invalid patch direction `%s'" patch-direction))
   (let ((current-hunks (consult-jj-collect-hunks root source)))
     (unless (cl-every (lambda (hunk) (member hunk current-hunks)) hunks)
-      (user-error "consult-jj: one or more selected hunks are stale"))
+      (user-error "Consult-jj: one or more selected hunks are stale"))
     (dolist (hunk hunks)
       (unless (consult-jj-hunk-supported hunk)
-        (error "consult-jj: hunk for `%s' is not patchable (%s)"
+        (error "Consult-jj: hunk for `%s' is not patchable (%s)"
                (consult-jj-hunk-preview-path hunk)
                (consult-jj-hunk-status hunk))))
     (let* ((paths (delete-dups
@@ -756,12 +757,12 @@ defaults to the working-copy commit `@'."
 
 (defun consult-jj-jj--restore-files
     (files &optional root source ignore-immutable)
-  "Restore FILES by removing their introduced changes from SOURCE under ROOT.
+  "Restore FILES in ROOT by undoing the patch introduced by SOURCE.
 SOURCE defaults to the working-copy commit `@'.  When IGNORE-IMMUTABLE is
 non-nil, allow rewriting an immutable source."
   (setq root (or root (locate-dominating-file (car files) ".jj")))
   (unless root
-    (user-error "consult-jj: no Jujutsu repository found for `%s'" (car files)))
+    (user-error "Consult-jj: no Jujutsu repository found for `%s'" (car files)))
   (setq root (file-name-as-directory (expand-file-name root)))
   (setq source (or source "@"))
   (consult-jj-jj--restore
@@ -930,7 +931,8 @@ SEPARATORS identifies records followed by non-topology rows."
 
 (defun consult-jj-jj--decorate-graph-node
     (graph node-column top-connected bottom-connected)
-  "Render GRAPH's node with vertical connection tails at NODE-COLUMN."
+  "Render GRAPH's node at NODE-COLUMN.
+TOP-CONNECTED and BOTTOM-CONNECTED control the tails above and below the node."
   (if (not node-column)
       graph
     (concat
@@ -1083,7 +1085,7 @@ With REJECT-DIAGNOSTICS, also fail if jj writes to stderr on success."
               (let ((diagnostic (string-trim (buffer-string))))
                 (if (equal status 0)
                     (user-error "consult-jj: %s" diagnostic)
-                  (user-error "consult-jj: jj failed (%s): %s" status diagnostic))))
+                  (user-error "Consult-jj: jj failed (%s): %s" status diagnostic))))
             (buffer-string)))
       (delete-file stderr))))
 
@@ -1094,13 +1096,14 @@ With REJECT-DIAGNOSTICS, also fail if jj writes to stderr on success."
               "file" "show" "--revision" revision "--" (consult-jj-jj--file-pattern file))))
 
 (defun consult-jj-jj--run (root &rest args)
-  "Run jj with ARGS in ROOT and return stdout as a string."
+  "Run jj with ARGS in ROOT and return combined stdout and stderr.
+Use `consult-jj-jj--stdout' when the output will be parsed."
   (let ((default-directory root))
     (with-temp-buffer
       (let ((status (apply #'process-file consult-jj-jj-executable nil t nil
                            (append consult-jj-jj--global-flags args))))
         (unless (and (integerp status) (zerop status))
-          (user-error "consult-jj: jj failed: %s"
+          (user-error "Consult-jj: jj failed: %s"
                       (string-trim (buffer-string))))
         (buffer-string)))))
 

@@ -1,5 +1,9 @@
 ;;; consult-jj-diff-display.el --- Shared patch buffers -*- lexical-binding: t; -*-
 
+;;; Commentary:
+
+;; Format comparison patches for Consult previews and persistent buffers.
+
 ;;; Code:
 
 (require 'consult)
@@ -22,8 +26,9 @@
 (define-key consult-jj-diff-mode-map (kbd "e") #'consult-jj-diff-ediff-at-point)
 
 (defun consult-jj--snapshot-diff (path before after &optional old-mode new-mode)
-  "Return a unified diff between BEFORE and AFTER at PATH, with Git mode changes.
-OLD-MODE and NEW-MODE default to regular file modes for present sides."
+  "Return a unified diff between BEFORE and AFTER at PATH.
+Use OLD-MODE and NEW-MODE for Git file mode headers.
+Both default to regular file modes when their side is present."
   (let* ((default-directory temporary-file-directory)
          (coding-system-for-write 'utf-8-unix)
          (file (make-temp-file "consult-jj-diff-" nil nil before))

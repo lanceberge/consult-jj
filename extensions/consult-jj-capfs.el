@@ -87,7 +87,7 @@
   "Keymap active for revset operand completion.")
 
 (define-minor-mode consult-jj-capfs-minibuffer-mode
-  "Enable the completion-at-point key in this revset minibuffer."
+  "Bind TAB to completion at point in this revset minibuffer."
   :lighter nil)
 
 (defun consult-jj-capfs--setup ()
@@ -99,7 +99,7 @@
 
 ;;;###autoload
 (define-minor-mode consult-jj-capfs-mode
-  "Enable completion at point when a consult-jj revset minibuffer opens."
+  "Enable TAB completion of revset operands in consult-jj minibuffers."
   :global t
   :group 'consult-jj
   (if consult-jj-capfs-mode

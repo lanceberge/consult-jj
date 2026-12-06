@@ -143,9 +143,11 @@ When PROMPT is non-nil, read the head branch from GitHub."
 
 ;;;###autoload
 (defun consult-jj-gh-pr-create (&optional prompt)
-  "Create a GitHub PR from a bookmark.  With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function' and
-`consult-jj-gh-pr-title-function'."
+  "Create a GitHub pull request from the selected head branch.
+Use the bookmark found by `consult-jj-gh-pr-latest-bookmark-function',
+or choose among several.  With no bookmark, choose a GitHub branch.
+With a prefix or non-nil PROMPT, skip bookmarks and choose a GitHub branch.
+`consult-jj-gh-pr-title-function' can supply the title."
   (interactive "P")
   (pcase-let* ((default-directory (consult-jj-gh-pr--root))
                (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
@@ -155,8 +157,9 @@ See `consult-jj-gh-pr-latest-bookmark-function' and
 
 ;;;###autoload
 (defun consult-jj-gh-pr-edit (&optional prompt)
-  "Edit the open PR for a bookmark.  With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Edit an open pull request for the selected head branch.
+Choose a pull request when several match.  Select the head branch as in
+`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     ;; consult-gh edits the displayed PR when invoked in a PR view buffer.
@@ -166,41 +169,43 @@ See `consult-jj-gh-pr-latest-bookmark-function'."
 
 ;;;###autoload
 (defun consult-jj-gh-pr-close (&optional prompt)
-  "Close the open PR for a bookmark.  With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Close an open pull request for the selected head branch.
+Select the head branch as in `consult-jj-gh-pr-create'.
+With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     (consult-gh-pr-close pr)))
 
 ;;;###autoload
 (defun consult-jj-gh-pr-reopen (&optional prompt)
-  "Reopen a closed PR for a bookmark.  With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Reopen a closed pull request for the selected head branch.
+Select the head branch as in `consult-jj-gh-pr-create'.
+With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "CLOSED" prompt)))
     (consult-gh-pr-reopen pr)))
 
 ;;;###autoload
 (defun consult-jj-pr-mark-ready (&optional prompt)
-  "Mark the bookmark's open PR ready for review.
-With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Mark an open pull request for the selected head branch ready for review.
+Select the head branch as in `consult-jj-gh-pr-create'.
+With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (consult-gh-pr-mark-ready (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
 ;;;###autoload
 (defun consult-jj-pr-mark-draft (&optional prompt)
-  "Mark the bookmark's open PR as a draft.
-With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Mark an open pull request for the selected head branch as a draft.
+Select the head branch as in `consult-jj-gh-pr-create'.
+With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (consult-gh-pr-mark-draft (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
 ;;;###autoload
 (defun consult-jj-pr-toggle-draft (&optional prompt)
-  "Toggle draft status for the bookmark's open PR.
-With prefix PROMPT, read a head branch.
-See `consult-jj-gh-pr-latest-bookmark-function'."
+  "Toggle draft status for an open pull request on the selected head branch.
+Select the head branch as in `consult-jj-gh-pr-create'.
+With PROMPT or a prefix, choose a GitHub branch."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     (if (get-text-property 0 :draft pr)

@@ -1,6 +1,9 @@
 ;;; consult-jj-git-remote.el --- Select Git remotes with Consult -*- lexical-binding: t; -*-
 
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
+
+;;; Commentary:
+
+;; Browse, preview, and manage the Git remotes of a Jujutsu repository.
 
 ;;; Code:
 
@@ -22,16 +25,16 @@
   name fetch-url push-url bookmarks)
 
 (defcustom consult-jj-git-remote-function #'consult-jj-collect-git-remotes
-  "" :type 'function :group 'consult-jj)
+  "Function that collects Git remote candidates for a repository root." :type 'function :group 'consult-jj)
 
 (defcustom consult-jj-git-remote-select-command #'consult-jj-git-fetch
-  "" :type 'function :group 'consult-jj)
+  "Command to run on the selected Git remote candidate." :type 'function :group 'consult-jj)
 
 (defcustom consult-jj-git-remote-preview-style 'bookmarks
-  "" :type '(choice (const bookmarks) (const none)) :group 'consult-jj)
+  "Whether to preview known bookmarks for each Git remote." :type '(choice (const bookmarks) (const none)) :group 'consult-jj)
 
 (defcustom consult-jj-git-remote-modified-hook nil
-  "" :type 'hook :group 'consult-jj)
+  "Hook run after Git remote state has been refreshed." :type 'hook :group 'consult-jj)
 
 (defvar consult-jj-git-remote-minibuffer-map
   (let ((map (make-sparse-keymap)))
@@ -40,11 +43,15 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote ()
+  "Choose a Git remote and run `consult-jj-git-remote-select-command'.
+Interactively, prompt for a configured remote.  The default action fetches it."
   (interactive)
   (consult-jj-git-remote-select (consult-jj-read-git-remote)))
 
 ;;;###autoload
 (defun consult-jj-git-remote-select (remote)
+  "Run `consult-jj-git-remote-select-command' on a Git REMOTE candidate.
+Interactively, prompt for a remote."
   (interactive (list (consult-jj-read-git-remote)))
   (when remote
     (let ((enable-recursive-minibuffers t))
@@ -52,6 +59,9 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-add (name url &optional push-url)
+  "Add Git remote NAME with fetch URL or path URL and optional PUSH-URL.
+Interactively, prompt for the name and fetch location.
+With a prefix argument, also prompt for the push location."
   (interactive
    (let ((enable-recursive-minibuffers t))
      (list (read-string "New remote name: ")
@@ -63,6 +73,9 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-rename (remote &optional new-name)
+  "Rename a Git REMOTE candidate to NEW-NAME.
+Interactively, choose the remote and enter its new name.
+When NEW-NAME is nil, read it with the old name as the initial input."
   (interactive (list (consult-jj-read-git-remote "Rename remote: ")))
   (let ((name (consult-jj-git-remote-name remote))
         (enable-recursive-minibuffers t))
@@ -72,6 +85,8 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-set-url (remote &optional endpoint url)
+  "Set URL for the fetch or push ENDPOINT of a Git REMOTE candidate.
+Interactively, choose the remote, then choose an endpoint and edit its URL."
   (interactive (list (consult-jj-read-git-remote "Set URL for remote: ")))
   (let* ((enable-recursive-minibuffers t)
          (name (consult-jj-git-remote-name remote))
@@ -89,6 +104,9 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-remove (remote &optional confirmed)
+  "Remove a Git REMOTE candidate and forget its remote bookmarks.
+Interactively, prompt for the remote and ask for confirmation.
+A non-nil CONFIRMED skips confirmation."
   (interactive (list (consult-jj-read-git-remote "Remove remote: ")))
   (let ((name (consult-jj-git-remote-name remote))
         (enable-recursive-minibuffers t))
@@ -99,6 +117,9 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-copy-url (remote &optional push)
+  "Copy the fetch URL of a Git REMOTE candidate to the kill ring.
+Interactively, prompt for the remote.  With a prefix argument, or when
+PUSH is non-nil, copy the effective push URL instead."
   (interactive (list (consult-jj-read-git-remote "Copy URL of remote: ")
                      current-prefix-arg))
   (kill-new (if push (consult-jj-git-remote--effective-push-url remote)
@@ -108,6 +129,9 @@
 
 ;;;###autoload
 (defun consult-jj-git-remote-open (remote)
+  "Open the location of a Git REMOTE candidate.
+Interactively, prompt for the remote.  Open a local directory in Dired
+or visit Jujutsu's web URL for the remote."
   (interactive (list (consult-jj-read-git-remote "Open remote: ")))
   (let* ((root (consult-jj--root))
          (url (consult-jj-git-remote-fetch-url remote))
@@ -125,6 +149,7 @@
           (user-error "No web URL available for %s" name))))))
 
 (defun consult-jj-read-git-remote (&optional prompt)
+  "Read a Git remote candidate in the current repository using PROMPT."
   (let* ((default-directory (consult-jj--root))
          (remotes (funcall consult-jj-git-remote-function default-directory)))
     (consult--read
@@ -147,6 +172,7 @@
      :history '(:input consult--line-history))))
 
 (defun consult-jj-collect-git-remotes (root)
+  "Collect Git remote candidates and their known bookmarks in ROOT."
   (let* ((consult-jj-jj--global-flags
           (cons "--ignore-working-copy" consult-jj-jj--global-flags))
          (lines (split-string
@@ -167,25 +193,30 @@
      lines)))
 
 (defun consult-jj-git-remote--collect-session (root _tier _source-rev)
+  "Collect Git remotes for a live candidate session in ROOT."
   (funcall consult-jj-git-remote-function root))
 
 (defun consult-jj-git-remote--candidates (remotes _root)
+  "Make completion candidates for REMOTES."
   (mapcar (lambda (remote)
             (propertize (consult-jj-git-remote-name remote)
                         'consult-jj-git-remote remote))
           remotes))
 
 (defun consult-jj-git-remote--modify (&rest args)
+  "Run a jj git remote mutation with ARGS in the current repository."
   (let ((root (consult-jj--root)))
     (apply #'consult-jj-jj--run root "git" "remote" args)
     (consult-jj-git-remote--changed root)))
 
 (defun consult-jj-git-remote--changed (root)
+  "Refresh remote candidate sessions in ROOT and run the change hook."
   (let ((default-directory (file-name-as-directory (expand-file-name root))))
     (consult-jj--refresh-candidate-sessions-once default-directory)
     (run-hooks 'consult-jj-git-remote-modified-hook)))
 
 (defun consult-jj-git-remote--local-path (url root)
+  "Return a local path for URL relative to ROOT, or nil."
   (cond
    ((string-prefix-p "file://" url)
     (let ((parsed (url-generic-parse-url url)))
@@ -195,10 +226,12 @@
     (expand-file-name url root))))
 
 (defun consult-jj-git-remote--effective-push-url (remote)
+  "Return REMOTE's push URL, falling back to its fetch URL."
   (or (consult-jj-git-remote-push-url remote)
       (consult-jj-git-remote-fetch-url remote)))
 
 (defun consult-jj-git-remote--preview-state ()
+  "Return a Consult state function that previews a Git remote."
   (let ((preview (consult--buffer-preview))
         buffer)
     (lambda (action remote)
@@ -213,6 +246,7 @@
         (kill-buffer buffer)))))
 
 (defun consult-jj-git-remote--render-preview (remote)
+  "Render REMOTE and its known bookmarks in the current preview buffer."
   (let ((inhibit-read-only t))
     (erase-buffer)
     (insert (consult-jj-git-remote-name remote)

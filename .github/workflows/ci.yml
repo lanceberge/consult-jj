@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.check }} (Emacs ${{ matrix.emacs_version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs_version: ["29.3", "31.1"]
+        check: [melpa, ert]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs_version }}
+
+      - name: Check package
+        if: matrix.check == 'melpa'
+        uses: leotaku/elisp-check@master
+        with:
+          check: melpa
+          file: consult-jj.el
+          warnings_as_errors: true
+
+      - name: Install Jujutsu
+        if: matrix.check == 'ert'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo jj.tar.gz https://github.com/jj-vcs/jj/releases/download/v0.45.1/jj-v0.45.1-x86_64-unknown-linux-musl.tar.gz
+          echo 'f35438350b5d61963aac5dd74ede510b31d6b9690769d1a6268cf058cc825f72  jj.tar.gz' | sha256sum --check
+          sudo tar -xzf jj.tar.gz -C /usr/local/bin ./jj
+          jj --version
+
+      - name: Install ERT dependencies
+        if: matrix.check == 'ert'
+        run: |
+          emacs -Q --batch -l package -f package-initialize -f package-refresh-contents \
+            --eval "(mapc #'package-install '(consult embark vertico))"
+
+      - name: Run ERT
+        if: matrix.check == 'ert'
+        env:
+          JJ_USER: CI
+          JJ_EMAIL: ci@example.org
+        run: |
+          tests=()
+          for file in test/*-test.el; do tests+=(-l "$file"); done
+          emacs -Q --batch -l package -f package-initialize -L . -L extensions \
+            -l consult-jj-embark -l vertico "${tests[@]}" -f ert-run-tests-batch-and-exit

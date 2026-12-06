@@ -33,10 +33,11 @@ Prompt for either missing revision as in `consult-jj-diff'."
 
 ;;;###autoload
 (defun consult-jj-ediff-file (&optional files from to)
-  "Compare FILES at FROM and TO, prompting for missing revisions.
-Interactively use the visited file.  With a prefix, or when visiting
-no file, select one with `consult-jj-find-file-command'.
-FILES may contain paths, modified files, or conflicted files."
+  "Open an Ediff session for each of FILES between FROM and TO.
+Interactively, use the visited file and prompt for both revisions.
+With a prefix or without a visited file, call `consult-jj-find-file-command'
+first.  FILES accepts one path, modified file, or conflicted file, or a
+list of those targets."
   (interactive)
   (consult-jj-diff--with-files files from to #'consult-jj-ediff--open-files))
 
@@ -137,7 +138,7 @@ A symlink is a leaf even if its target is a directory."
   path left right from to)
 
 (defun consult-jj-ediff--operation-files (trees from to)
-  "Build file candidates with their two staged paths from TREES."
+  "Build candidates from the staged TREES for comparing FROM and TO."
   (let ((index 0) candidates)
     (pcase-dolist (`(,commit . ,directory) trees)
       (let ((left (consult-jj-ediff--tree-files (expand-file-name "left" directory)))
@@ -184,7 +185,8 @@ A symlink is a leaf even if its target is a directory."
                 'consult-jj-ediff (lambda () (consult-jj-ediff--session from to left right)))))
 
 (defun consult-jj-ediff--staged-comparison (root command commit old new from to)
-  "Ediff OLD and NEW from jj COMMAND's staged pair for COMMIT, labeled FROM and TO."
+  "Ediff OLD and NEW for COMMIT from jj COMMAND in ROOT.
+Label the two sides FROM and TO."
   (let* ((default-directory root)
          (directory (make-nearby-temp-file "consult-jj-ediff-" t)))
     (unwind-protect

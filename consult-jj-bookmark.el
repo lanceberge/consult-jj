@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -81,7 +80,7 @@ The function receives the repository root and must return a list of
   (seq-remove #'consult-jj-bookmark-remote (consult-jj-bookmark--collect root)))
 
 (defun consult-jj-bookmark--local-refs-on-commit (commit)
-  "Return captured local refs, including names from older commit records."
+  "Return the local refs captured on COMMIT."
   (or (and (> (length commit) (cl-struct-slot-offset 'consult-jj-commit 'local-refs))
            (consult-jj-commit-local-refs commit))
       (mapcar (lambda (name) (consult-jj-bookmark-create :name name :revision name))
@@ -147,7 +146,7 @@ When REQUIRE-MATCH is nil, also accept a new name.  Return plain text."
     :require-match require-match :initial initial)))
 
 (defun consult-jj-bookmark--choose-name (attached root prompt &optional allow-new initial)
-  "Choose among ATTACHED names, falling back to local bookmarks in ROOT.
+  "Choose among ATTACHED names with PROMPT, or browse local bookmarks in ROOT.
 ALLOW-NEW permits a new name with INITIAL input in the fallback prompt."
   (pcase attached
     ('nil (let ((locals (consult-jj-bookmark--collect-local root)))
@@ -157,7 +156,8 @@ ALLOW-NEW permits a new name with INITIAL input in the fallback prompt."
     (_ (consult-jj-read-bookmark-name attached prompt t))))
 
 (defun consult-jj-bookmark--local-target-names (targets root prompt)
-  "Resolve bookmark or commit TARGETS to distinct local names before mutation."
+  "Resolve bookmark or commit TARGETS to distinct local names in ROOT.
+Use PROMPT when a commit's bookmark must be selected."
   (delete-dups
    (mapcar (lambda (target)
              (cond ((consult-jj-commit-p target)

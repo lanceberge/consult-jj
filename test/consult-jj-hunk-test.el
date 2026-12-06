@@ -1,6 +1,9 @@
 ;;; consult-jj-hunk-test.el --- Tests for the Consult JJ hunk model -*- lexical-binding: t; -*-
 
 ;;; Commentary:
+
+;; Cover hunk display, patch generation, and unsupported changes.
+
 ;;; Code:
 
 (require 'ert)

@@ -1,7 +1,14 @@
 ;;; consult-jj-conflict.el --- Browse Jujutsu conflicts -*- lexical-binding: t; -*-
 
+;;; Commentary:
+
+;; Browse and resolve conflict blocks in working and historical revisions.
+
+;;; Code:
+
 (require 'consult-jj-log)
 (require 'smerge-mode)
+(require 'subr-x)
 
 (declare-function consult-jj-ediff--session "consult-jj-ediff")
 (declare-function consult-jj-ediff-file "consult-jj-ediff")
@@ -18,6 +25,8 @@
   text ranges lines buffer anchors)
 
 (cl-defstruct (consult-jj-conflict--receipt (:constructor consult-jj-conflict--receipt-create))
+  "Record original conflict blocks and their resolution state across rewrites.
+Track the current ranges so a resolved block can be revisited or restored."
   original terms versions text ranges states buffer markers canonical-text canonical-ranges working layout)
 
 (cl-defstruct (consult-jj-conflict--row (:constructor consult-jj-conflict--row-create))
@@ -42,25 +51,16 @@
 (defvar-local consult-jj-conflict--visited nil)
 
 (defcustom consult-jj-conflict-modify-historical-conflict-confirm t
-  "" :type 'boolean :group 'consult-jj)
+  "Whether to confirm before editing conflicts in a historical commit." :type 'boolean :group 'consult-jj)
 
 (defcustom consult-jj-conflict-immutable-policy 'prompt
-  "" :type '(choice (const prompt) (const ignore) (const refuse)) :group 'consult-jj)
-
-(defcustom consult-jj-marginalia-conflicted-file-annotations
-  '(consult-jj-conflict-file-state consult-jj-conflict-file-count
-    consult-jj-conflict-file-sides consult-jj-conflict-file-details)
-  "" :type '(repeat function) :group 'consult-jj)
+  "How conflict resolution handles immutable commits." :type '(choice (const prompt) (const ignore) (const refuse)) :group 'consult-jj)
 
 (defcustom consult-jj-conflicted-files-preview-style 'smerge
-  "" :type '(choice (const smerge) (const none)) :group 'consult-jj)
+  "Preview style for the conflicted-file picker." :type '(choice (const smerge) (const none)) :group 'consult-jj)
 
 (defcustom consult-jj-conflicted-hunks-preview-style 'smerge
-  "" :type '(choice (const smerge) (const none)) :group 'consult-jj)
-
-(defcustom consult-jj-marginalia-conflicted-hunk-annotations
-  '(consult-jj-conflict-hunk-state consult-jj-conflict-hunk-ordinal)
-  "" :type '(repeat function) :group 'consult-jj)
+  "Preview style for the conflicted-hunk picker." :type '(choice (const smerge) (const none)) :group 'consult-jj)
 
 (defconst consult-jj-conflict--native-marker-faces
   '(("^[<>]\\{7,\\} conflict [0-9]+ of [0-9]+.*$" . 'smerge-markers)
@@ -70,20 +70,30 @@
 
 ;;;###autoload
 (defun consult-jj-conflict-accept-upper (&optional targets)
+  "Accept the upper side for conflict TARGETS.
+When called interactively, resolve the block at point in a working-copy file.
+TARGETS can be commits, conflicted or modified files, or conflict or diff hunks."
   (interactive)
   (consult-jj-conflict--resolve 'upper targets))
 
 ;;;###autoload
 (defun consult-jj-conflict-accept-lower (&optional targets)
+  "Accept the lower side for conflict TARGETS.
+When called interactively, resolve the block at point in a working-copy file.
+TARGETS can be commits, conflicted or modified files, or conflict or diff hunks."
   (interactive)
   (consult-jj-conflict--resolve 'lower targets))
 
 ;;;###autoload
 (defun consult-jj-conflict-restore (&optional targets)
+  "Restore unresolved conflict blocks for TARGETS.
+When called interactively, restore the block or recorded resolution at point.
+TARGETS can be commits, conflicted or modified files, or conflict or diff hunks."
   (interactive)
   (consult-jj-conflict--resolve 'unresolved targets))
 
 (defun consult-jj-conflict--resolve (side target)
+  "Apply SIDE to TARGET, or use the conflict at point when TARGET is nil."
   (let* ((root (file-name-as-directory (consult-jj--root)))
          (targets (or (ensure-list target) (list (save-restriction (widen) (consult-jj-conflict--at-point root)))))
          (edits (delq nil (mapcar (lambda (item) (consult-jj-conflict--prepare-selection root item side))
@@ -121,6 +131,7 @@
     (unless completed (message "No selected conflict needs this change"))))
 
 (defun consult-jj-conflict--ordered-sources (root groups)
+  "Order conflict edit GROUPS by ancestry in ROOT, with ancestors first."
   (when groups
     (let* ((union (mapconcat (lambda (group) (consult-jj-conflict--destination
                                               (consult-jj-conflict--edit-file (cadr group)))) groups " | "))
@@ -130,10 +141,14 @@
       (mapcar (lambda (id) (assoc id groups)) ordered))))
 
 (defun consult-jj-conflict--destination (file)
+  "Return a revset that pins FILE to its original commit and visibility."
   (format "(commit_id(%s) & %s)" (consult-jj-conflicted-file-commit-id file)
           (if (equal (consult-jj-conflicted-file-source-rev file) "@") "@" "(visible() ~ @)")))
 
 (defun consult-jj-conflict--rebase-edits (root revision edits side written initial-operation)
+  "Rebuild EDITS for REVISION in ROOT after earlier conflict rewrites.
+SIDE is the requested resolution, WRITTEN lists prior edits, and
+INITIAL-OPERATION identifies the tree before any edits."
   (let* ((paths (mapcar (lambda (edit) (consult-jj-conflicted-file-path (consult-jj-conflict--edit-file edit))) edits))
          (raw (consult-jj-conflict--files root paths revision t))
          inherited updated)
@@ -171,6 +186,8 @@
     (nreverse updated)))
 
 (defun consult-jj-conflict--prepare-overlap (root successor edit side written initial-operation fresh)
+  "Carry EDIT forward when SUCCESSOR in ROOT overlaps an earlier write.
+Use FRESH conflict data, WRITTEN edits, and INITIAL-OPERATION to apply SIDE."
   (let* ((file (consult-jj-conflict--edit-file edit))
          (revision (consult-jj-conflicted-file-commit-id file))
          (path (consult-jj-conflicted-file-path file))
@@ -218,6 +235,7 @@
       copy)))
 
 (defun consult-jj-conflict--verify-rebased-buffer (root revision edit)
+  "Verify the working buffer for EDIT against REVISION in ROOT."
   (let* ((file (consult-jj-conflict--edit-file edit))
          (path (consult-jj-conflicted-file-path file))
          (buffer (consult-jj-conflict--edit-buffer edit)))
@@ -232,6 +250,7 @@
           (file-attribute-modification-time (file-attributes (buffer-file-name buffer))))))
 
 (defun consult-jj-conflict--selection (root targets)
+  "Collect and deduplicate conflict selections for TARGETS in ROOT."
   (let ((sources (make-hash-table :test #'equal))
         (diffs (make-hash-table :test #'equal))
         (paths (make-hash-table :test #'equal)) result)
@@ -265,6 +284,8 @@
     (nreverse result)))
 
 (defun consult-jj-conflict--target-indices (root target hunk file)
+  "Return the block indices in FILE selected by TARGET in ROOT.
+Use HUNK when the target identifies a specific conflict block."
   (cond ((consult-jj-conflicted-file-unsupported file)
          (unless (and (consult-jj-hunk-p target) (consult-jj-hunk-supported target)
                       (> (consult-jj-conflicted-file-sides file) 2)
@@ -276,6 +297,7 @@
         (t (number-sequence 0 (1- (length (consult-jj-conflicted-file-blocks file)))))))
 
 (defun consult-jj-conflict--target-scope (target)
+  "Return the source, path, original file, and conflict hunk for TARGET."
   (if (consult-jj-commit-p target) (list (consult-jj--commit-id target) nil nil nil)
     (let* ((hunk (and (consult-jj-conflicted-hunk-p target) target))
            (file (if hunk (consult-jj-conflicted-hunk-file hunk) (and (consult-jj-conflicted-file-p target) target)))
@@ -292,6 +314,7 @@
       scope)))
 
 (defun consult-jj-conflict--check-modified (root target hunks path live)
+  "Verify that TARGET's HUNKS at PATH still match the LIVE diff in ROOT."
   (let ((current (cl-remove-if-not
                   (lambda (hunk) (equal path (or (consult-jj-hunk-new-path hunk) (consult-jj-hunk-old-path hunk)))) live)))
     (unless (and current (or (not (consult-jj-modified-file-p target)) (= (length hunks) (length current))))
@@ -320,6 +343,7 @@
           (user-error "Stale modified hunk in %s" path))))))
 
 (defun consult-jj-conflict--check-source (root original current)
+  "Verify that ORIGINAL and CURRENT still identify the same conflict in ROOT."
   (let ((revision (consult-jj-conflicted-file-commit-id original))
         (receipt (and current (consult-jj-conflicted-file-receipt current))))
     (unless (and current (equal (file-truename root) (consult-jj-conflicted-file-workspace original))
@@ -332,6 +356,7 @@
       (user-error "Stale conflict target for %s" (consult-jj-conflicted-file-path original)))))
 
 (defun consult-jj-conflict--diff-indices (root file hunk)
+  "Return the conflict block indices in FILE touched by diff HUNK in ROOT."
   (when (consult-jj-hunk-supported hunk)
     (let* ((id (consult-jj-conflicted-file-commit-id file))
            (path (consult-jj-conflicted-file-path file))
@@ -368,6 +393,7 @@
           indices)))))
 
 (defun consult-jj-conflict--diff-spans (hunk)
+  "Return the changed line spans of HUNK in the current buffer."
   (goto-char (point-min))
   (let* ((line (if (zerop (consult-jj-hunk-new-count hunk)) (1+ (consult-jj-hunk-new-start hunk))
                  (consult-jj-hunk-new-start hunk)))
@@ -393,6 +419,7 @@
     changes))
 
 (defun consult-jj-conflict--prepare-selection (root item side)
+  "Prepare a resolution of SIDE for selected ITEM in ROOT."
   (let* ((file (consult-jj-conflict--selection-file item))
          (hunk (consult-jj-conflict--selection-hunk item))
          (path (consult-jj-conflicted-file-path file))
@@ -417,6 +444,7 @@
                                                (consult-jj-conflict--initial-receipt file hunk)) indices side))))))
 
 (defun consult-jj-conflict--selection-index (hunk current)
+  "Find the block index for HUNK in CURRENT conflict data."
   (let* ((file (consult-jj-conflicted-hunk-file hunk))
          (index (1- (consult-jj-conflicted-hunk-ordinal hunk)))
          (receipt (consult-jj-conflicted-file-receipt current)))
@@ -428,9 +456,10 @@
              (id (or (nth index (consult-jj-conflicted-file-block-ids file))
                      (nth (consult-jj-conflict--matching-index file origin index) (consult-jj-conflict--block-ids origin)))))
         (or (cl-position id (consult-jj-conflicted-file-block-ids current) :test #'equal)
-            (user-error "The selected conflict in %s changed shape. Select its current blocks" (consult-jj-conflicted-file-path file)))))))
+            (user-error "The selected conflict in %s changed shape.  Select its current blocks" (consult-jj-conflicted-file-path file)))))))
 
 (defun consult-jj-conflict--matching-index (file current index)
+  "Match block INDEX of FILE against CURRENT conflict data."
   (let ((text (consult-jj-conflicted-file-contents file))
         (blocks (consult-jj-conflicted-file-blocks current)))
     (if (equal text (consult-jj-conflicted-file-contents current)) index
@@ -445,11 +474,13 @@
             (user-error "Selected conflict block has changed in %s" (consult-jj-conflicted-file-path file))))))))
 
 (defun consult-jj-conflict--block-ids (file)
+  "Return the stored or derived block identifiers for FILE."
   (or (consult-jj-conflicted-file-block-ids file)
       (cl-loop for _ in (consult-jj-conflicted-file-blocks file) for i from 0
                collect (cons (consult-jj-conflicted-file-commit-id file) i))))
 
 (defun consult-jj-conflict--initial-receipt (file hunk)
+  "Create a resolution receipt for FILE, optionally using the snapshot from HUNK."
   (let* ((snapshot (and hunk (consult-jj-conflicted-hunk-working-snapshot hunk)))
          (blocks (consult-jj-conflicted-file-blocks file))
          (anchors (cond (snapshot (consult-jj-conflict--anchors snapshot (consult-jj-conflict--buffer-blocks)))
@@ -468,6 +499,7 @@
      :buffer (current-buffer) :markers anchors)))
 
 (defun consult-jj-conflict--prepare-choice (file receipt indices side)
+  "Prepare a resolution of SIDE for block INDICES of FILE using RECEIPT."
   (let* ((path (consult-jj-conflicted-file-path file))
          (states (copy-sequence (consult-jj-conflict--receipt-states receipt)))
          (ranges (consult-jj-conflict--receipt-positions receipt))
@@ -491,6 +523,7 @@
        :buffer (and (equal (consult-jj-conflicted-file-source-rev file) "@") (current-buffer)) :tick tick))))
 
 (defun consult-jj-conflict--check-buffer (edit)
+  "Verify that EDIT's working buffer can still be updated."
   (when-let* ((buffer (consult-jj-conflict--edit-buffer edit)))
     (unless (and (buffer-live-p buffer)
                  (with-current-buffer buffer
@@ -498,10 +531,11 @@
                         (if-let* ((time (consult-jj-conflict--edit-rebase-time edit)))
                             (equal time (file-attribute-modification-time (file-attributes buffer-file-name)))
                           (verify-visited-file-modtime buffer)))))
-      (user-error "%s changed before resolution. Revisit it and try again"
+      (user-error "%s changed before resolution.  Revisit it and try again"
                   (consult-jj-conflicted-file-path (consult-jj-conflict--edit-file edit))))))
 
 (defun consult-jj-conflict--finish-edit (root edit revision)
+  "Finish EDIT after writing REVISION in ROOT and refresh local state."
   (let* ((file (consult-jj-conflict--edit-file edit))
          (receipt (consult-jj-conflict--edit-receipt edit))
          (ranges (consult-jj-conflict--edit-ranges edit))
@@ -527,6 +561,7 @@
     (consult-jj-conflict--remember root file receipt revision)))
 
 (defun consult-jj-conflict--remember (root file receipt revision)
+  "Record RECEIPT for FILE at REVISION in ROOT."
   (setf (consult-jj-conflict--receipt-terms receipt)
         (cl-loop with text = (consult-jj-conflict--receipt-canonical-text receipt)
                  for prior in (consult-jj-conflict--receipt-terms receipt)
@@ -539,6 +574,7 @@
                                  consult-jj-conflict--receipts) :test #'eq))
 
 (defun consult-jj-conflict--rewrite-flags (root revision)
+  "Return the flags needed to rewrite REVISION in ROOT, asking when required."
   (if (let ((consult-jj-jj--global-flags (cons "--ignore-working-copy" consult-jj-jj--global-flags)))
         (consult-jj-jj--revision-immutable-p (consult-jj-conflict--revision revision) root))
       (progn
@@ -552,6 +588,7 @@
     consult-jj-jj--global-flags))
 
 (defun consult-jj-conflict--render (terms ranges states indices)
+  "Render conflict TERMS at RANGES according to STATES and selected INDICES."
   (let ((live (current-buffer)) (cursor (point-min)) result)
     (with-temp-buffer
       (cl-loop for range in ranges for state in states
@@ -571,6 +608,7 @@
       (cons (buffer-string) result))))
 
 (defun consult-jj-conflict--check-literal-markers (unresolved)
+  "Check for literal conflict markers outside the UNRESOLVED ranges."
   (goto-char (point-min))
   (let (literal-opener)
     (while (re-search-forward (rx bol (or (>= 7 "<") (>= 7 ">"))) nil t)
@@ -582,6 +620,7 @@
                (user-error "Literal conflict markers cannot be distinguished from the selected conflicts")))))))
 
 (defun consult-jj-conflict--materialized-ranges (states ranges)
+  "Map stored RANGES to the current buffer according to resolution STATES."
   (let ((blocks (consult-jj-conflict--buffer-blocks)) (shift 0))
     (cl-loop for state in states for range in ranges
              collect (when range (if (eq state 'unresolved)
@@ -592,18 +631,22 @@
                        (cons (+ shift (car range)) (+ shift (cdr range))))))))
 
 (defun consult-jj-conflict--sync-working-buffer ()
+  "Reload the working file into the current buffer after a resolution."
   (let ((live (current-buffer)) (absolute buffer-file-name))
     (set-visited-file-modtime)
     (with-temp-buffer
       (insert-file-contents absolute)
       (let ((source (current-buffer)) (inhibit-modification-hooks t) (inhibit-read-only t))
-        (with-current-buffer live (replace-buffer-contents source))))
+        (with-current-buffer live
+          (replace-region-contents (point-min) (point-max) (lambda () source)))))
     (set-buffer-modified-p nil)))
 
 (defun consult-jj-conflict--range-markers (range)
+  "Return a pair of insertion markers for RANGE, or nil when absent."
   (and range (cons (copy-marker (car range) t) (copy-marker (cdr range)))))
 
 (defun consult-jj-conflict--receipt-positions (receipt)
+  "Find the current buffer positions of the blocks recorded in RECEIPT."
   (let* ((text (consult-jj-conflict--receipt-text receipt))
          (ranges (consult-jj-conflict--receipt-ranges receipt))
          (markers (and (eq (current-buffer) (consult-jj-conflict--receipt-buffer receipt))
@@ -623,6 +666,7 @@
                   (cons start end)))))
 
 (defun consult-jj-conflict--find-resolution (text original)
+  "Locate the resolution of ORIGINAL using TEXT and its surrounding lines."
   (let ((live (current-buffer)))
     (with-temp-buffer
       (insert text)
@@ -638,6 +682,7 @@
             (+ 1 offset (- (car original) before))))))))
 
 (defun consult-jj-conflict--at-point (root)
+  "Return the conflict or recorded resolution at point in ROOT."
   (unless buffer-file-name (user-error "Visit a conflicted working file first"))
   (let* ((path (file-relative-name buffer-file-name root))
          (file (car (consult-jj-conflict--files root (list path) "@")))
@@ -656,6 +701,7 @@
     (car matches)))
 
 (defun consult-jj-conflict--side-text (block side)
+  "Extract the text for SIDE from a native conflict BLOCK."
   (with-temp-buffer
     ;; An smerge command may auto-save.  This buffer only computes text for JJ.
     (setq-local write-contents-functions '(always)
@@ -691,7 +737,8 @@ With no ORDINALS, use SIDE for every conflict block."
       (buffer-string))))
 
 (defun consult-jj-conflict--parent-diff (file reason)
-  "Show a conflict without two text sides against its first parent."
+  "Return a first-parent patch for conflicted FILE, labeled with REASON.
+Attach an Ediff action for the comparison."
   (let* ((root (consult-jj-conflicted-file-workspace file))
          (path (consult-jj-conflicted-file-path file))
          (to (consult-jj-conflict--revision (consult-jj-conflicted-file-commit-id file)))
@@ -727,6 +774,7 @@ With no ORDINALS, use SIDE for every conflict block."
            (consult-jj-ediff--session "upper" "lower" (cons path upper) (cons path lower))))))))
 
 (defun consult-jj-conflict--write-group (root edits)
+  "Write one commit's conflict EDITS in ROOT and return the operation ID."
   (mapc #'consult-jj-conflict--check-buffer edits)
   (let* ((file (consult-jj-conflict--edit-file (car edits)))
          (revision (consult-jj-conflicted-file-commit-id file))
@@ -745,6 +793,8 @@ With no ORDINALS, use SIDE for every conflict block."
        (if staged (consult-jj-conflict--edit-stage-revision staged) revision) change))))
 
 (defun consult-jj-conflict--publish-tree (root edits guard base revision change)
+  "Publish EDITS in ROOT if GUARD still identifies the expected operation.
+Use BASE as the starting operation and track the rewrite of REVISION and CHANGE."
   (let ((op base) (prepared revision) filesets)
     (dolist (edit edits)
       (let* ((path (consult-jj-conflicted-file-path (consult-jj-conflict--edit-file edit)))
@@ -766,6 +816,7 @@ With no ORDINALS, use SIDE for every conflict block."
     (consult-jj-conflict--operation root prepared)))
 
 (defun consult-jj-conflict--write-file (root operation revision fileset edit)
+  "Write EDIT to FILESET in REVISION in ROOT at OPERATION."
   (let* ((default-directory root)
          (payload (make-nearby-temp-file "consult-jj-resolution-"))
          (coding-system-for-write (consult-jj-conflict--edit-coding edit))
@@ -789,6 +840,7 @@ With no ORDINALS, use SIDE for every conflict block."
       (delete-file payload))))
 
 (defun consult-jj-conflict--operation (root token)
+  "Find the operation in ROOT marked with TOKEN."
   (let* ((template (format "if(!snapshot && attributes.contains(%s), id ++ \"\\n\")"
                            (json-encode-string token)))
          (args (list "--ignore-working-copy" "op" "log" "-G" "-T" template))
@@ -798,10 +850,12 @@ With no ORDINALS, use SIDE for every conflict block."
         (user-error "Jujutsu did not record the conflict resolution"))))
 
 (defun consult-jj-conflict--file-mode (root revision fileset)
+  "Return the executable mode for FILESET at REVISION in ROOT."
   (consult-jj-conflict--read root "--ignore-working-copy" "file" "list" "-r" (consult-jj-conflict--revision revision)
                             "-T" "if(executable, 'x', 'n')" "--" fileset))
 
 (defun consult-jj-conflict--rewritten-at (root operation revision change)
+  "Find the successor of REVISION and CHANGE at OPERATION in ROOT."
   (let* ((consult-jj-jj--global-flags (append (list "--at-op" operation) consult-jj-jj--global-flags))
          (versions (split-string
                     (consult-jj-conflict--read root "log" "-G" "-r"
@@ -817,18 +871,23 @@ With no ORDINALS, use SIDE for every conflict block."
       (user-error "Cannot verify the rewritten version of %.12s" revision))))
 
 (defun consult-jj-conflict--stage (root &rest args)
+  "Run jj with ARGS in ROOT without integrating the resulting operation.
+Return the staged operation ID."
   (let ((process-environment (copy-sequence process-environment)))
     (setenv "LC_ALL" "C")
     (let ((output (apply #'consult-jj-jj--run root "--config" "ui.quiet=false" "--config"
                          (concat "user.name=" (json-encode-string (make-temp-name "consult-jj-private-")))
                          "--no-integrate-operation" args)))
       (unless (string-match (rx "Operation left uncommitted because --no-integrate-operation was requested: "
-                                (group (+ hex-digit)) (* (any " \t\r\n")) eos) output)
+                                (group (+ hex-digit)) (* (in " \t\r\n")) eos) output)
         (user-error "Jujutsu did not identify the staged conflict operation: %s" (string-trim output)))
       (match-string 1 output))))
 
 ;;;###autoload
 (defun consult-jj-conflicted-files (&optional commit)
+  "Browse and visit conflicted files in COMMIT, a commit candidate.
+Interactively, use the working-copy commit.  With a universal prefix,
+choose a commit.  Narrow with u SPC for unresolved or r SPC for resolved."
   (interactive (when (equal current-prefix-arg '(4))
                  (list (consult-jj-conflict--read-source))))
   (consult-jj-conflict--browse (if commit (consult-jj--commit-id commit) "@")
@@ -836,6 +895,11 @@ With no ORDINALS, use SIDE for every conflict block."
 
 ;;;###autoload
 (defun consult-jj-conflicted-hunks (&optional targets)
+  "Browse and visit conflicted hunks for TARGETS.
+TARGETS can be a commit candidate or one or more conflicted files from
+the same revision.  Interactively, use the working-copy commit.
+With a universal prefix, choose a commit.
+Narrow with u SPC for unresolved or r SPC for resolved."
   (interactive (when (equal current-prefix-arg '(4))
                  (list (consult-jj-conflict--read-source))))
   (let* ((selected (unless (consult-jj-commit-p targets) (ensure-list targets)))
@@ -846,6 +910,7 @@ With no ORDINALS, use SIDE for every conflict block."
                                 'consult-jj-conflicted-hunk)))
 
 (defun consult-jj-conflict--browse (source paths category)
+  "Browse conflict candidates of CATEGORY in SOURCE for PATHS."
   (let* ((default-directory (consult-jj--root))
          (hunks (eq category 'consult-jj-conflicted-hunk))
          (present (if hunks #'consult-jj-conflict--hunk-rows #'consult-jj-conflict--file-rows))
@@ -861,7 +926,6 @@ With no ORDINALS, use SIDE for every conflict block."
        :prompt (if hunks "Conflicted hunks: " "Conflicted files: ") :category category
        :async-wrap #'consult-jj--async-wrap :sort nil :require-match t
        :state (consult-jj-conflict--file-state default-directory style)
-       :annotate #'consult-jj-conflict--annotate
        :narrow '(:keys ((?r . "Resolved") (?u . "Unresolved")) :predicate consult-jj-conflict--narrow)
        :lookup (apply-partially #'consult--lookup-prop category)))
      ((not hunks) (message "No conflicted files in %s." source))
@@ -873,6 +937,7 @@ With no ORDINALS, use SIDE for every conflict block."
      (t (message "No supported conflict blocks in %s." source)))))
 
 (defun consult-jj-conflict--file-source (files)
+  "Return the revision shared by all conflicted FILES."
   (unless (cl-every #'consult-jj-conflicted-file-p files)
     (user-error "Expected conflicted file targets"))
   (let ((source (consult-jj-conflicted-file-source-rev (car files))))
@@ -881,6 +946,7 @@ With no ORDINALS, use SIDE for every conflict block."
     source))
 
 (defun consult-jj-conflict--hunk-rows (files root)
+  "Build conflicted-hunk candidates for FILES in ROOT."
   (cl-loop for file in files append
            (cl-loop for hunk in (consult-jj-conflict--file-hunks file root)
                     collect (propertize (format "%s:%s  %s" (consult-jj-conflicted-file-path file)
@@ -890,6 +956,7 @@ With no ORDINALS, use SIDE for every conflict block."
                                         'consult-jj-conflicted-hunk hunk))))
 
 (defun consult-jj-conflict--file-hunks (file root)
+  "Return conflict and recorded resolution hunks in FILE under ROOT."
   (when-let* ((blocks (consult-jj-conflicted-file-blocks file)))
     (with-temp-buffer
       (insert (consult-jj-conflicted-file-contents file))
@@ -914,6 +981,7 @@ With no ORDINALS, use SIDE for every conflict block."
                                      (consult-jj-conflict--excerpt (cdr range)))))))))
 
 (defun consult-jj-conflict--receipt-lines (root file receipt)
+  "Return display lines for FILE in ROOT using RECEIPT."
   (let* ((path (expand-file-name (concat "./" (consult-jj-conflicted-file-path file)) root))
          (working (equal (consult-jj-conflicted-file-source-rev file) "@"))
          (live (and working (find-buffer-visiting path))))
@@ -929,6 +997,7 @@ With no ORDINALS, use SIDE for every conflict block."
                   (consult-jj-conflict--receipt-positions receipt)))))))
 
 (defun consult-jj-conflict--working-snapshot (root file)
+  "Capture the working buffer and block positions for FILE in ROOT."
   (let* ((path (expand-file-name (concat "./" (consult-jj-conflicted-file-path file)) root))
          (live (find-buffer-visiting path)))
     (when (file-regular-p path)
@@ -948,6 +1017,7 @@ With no ORDINALS, use SIDE for every conflict block."
           snapshot)))))
 
 (defun consult-jj-conflict--anchors (snapshot blocks)
+  "Attach markers for BLOCKS to SNAPSHOT in the current buffer."
   (unless (eq (current-buffer) (consult-jj-conflict--snapshot-buffer snapshot))
     (setf (consult-jj-conflict--snapshot-buffer snapshot) (current-buffer)
           (consult-jj-conflict--snapshot-anchors snapshot)
@@ -957,6 +1027,7 @@ With no ORDINALS, use SIDE for every conflict block."
   (consult-jj-conflict--snapshot-anchors snapshot))
 
 (defun consult-jj-conflict--match-blocks (snapshot blocks)
+  "Match SNAPSHOT's ranges to the current BLOCKS."
   (let ((text (consult-jj-conflict--snapshot-text snapshot))
         (originals (consult-jj-conflict--snapshot-ranges snapshot)))
     (or (consult-jj-conflict--offset-blocks text originals blocks)
@@ -977,6 +1048,7 @@ With no ORDINALS, use SIDE for every conflict block."
                 originals)))))
 
 (defun consult-jj-conflict--offset-blocks (text originals blocks)
+  "Match ORIGINALS to BLOCKS by locating TEXT in the current buffer."
   (when-let* ((offset (consult-jj-conflict--unique-offset text)))
     (cl-loop for (start . end) in originals
              for begin = (+ start offset)
@@ -984,6 +1056,7 @@ With no ORDINALS, use SIDE for every conflict block."
              collect (and (equal (car blocks) (cons begin (+ end offset))) (car blocks)))))
 
 (defun consult-jj-conflict--unique-offset (text)
+  "Return the zero-based offset of TEXT if it occurs exactly once."
   (if (string-empty-p text) (and (= (point-min) (point-max)) 0)
     (save-excursion
       (let ((case-fold-search nil))
@@ -994,6 +1067,7 @@ With no ORDINALS, use SIDE for every conflict block."
             (unless (search-forward text nil t) (- begin (point-min)))))))))
 
 (defun consult-jj-conflict--block-index (blocks)
+  "Index BLOCKS by their text and available context in the current buffer."
   (let ((table (make-hash-table :test #'equal)))
     (dolist (block blocks)
       (dolist (key (consult-jj-conflict--block-keys block))
@@ -1001,10 +1075,12 @@ With no ORDINALS, use SIDE for every conflict block."
     table))
 
 (defun consult-jj-conflict--claim (table key value)
+  "Record KEY and VALUE in TABLE, marking conflicting claims as ambiguous."
   (let ((prior (gethash key table)))
     (puthash key (if (or (null prior) (eq value prior)) value 'ambiguous) table)))
 
 (defun consult-jj-conflict--block-keys (block)
+  "Return matching keys for BLOCK in the current buffer."
   (save-excursion
     (let ((body (buffer-substring-no-properties (car block) (cdr block))) before after)
       (goto-char (car block))
@@ -1015,16 +1091,18 @@ With no ORDINALS, use SIDE for every conflict block."
       (list (list body before after) body (list 'context before after)))))
 
 (defun consult-jj-conflict--excerpt (end)
+  "Read a display excerpt from point through END of a conflict block."
   (forward-line)
   (while (and (< (point) end)
               (looking-at-p (rx bol (or (seq (* blank) eol)
-                                        (seq (>= 7 (any "|=>")) (or blank eol))))))
+                                        (seq (>= 7 (in "|=>")) (or blank eol))))))
     (forward-line))
   (if (>= (point) end) ""
     (truncate-string-to-width
      (string-trim (buffer-substring (point) (line-end-position))) 70 nil nil "…")))
 
 (defun consult-jj-conflict--file-state (root style)
+  "Return a Consult preview state for conflicts in ROOT using STYLE."
   (let* ((preview (consult--buffer-preview))
          (jump (consult--jump-preview))
          owned
@@ -1078,6 +1156,7 @@ With no ORDINALS, use SIDE for every conflict block."
                  (kill-buffer buffer))))))))))
 
 (defun consult-jj-conflict--find-draft (file)
+  "Find a live draft buffer for FILE's workspace, revision, and path."
   (let ((root (consult-jj-conflicted-file-workspace file))
         (revision (consult-jj-conflicted-file-commit-id file)))
     (cl-loop for buffer in (buffer-list)
@@ -1095,6 +1174,8 @@ With no ORDINALS, use SIDE for every conflict block."
                               buffer))))))
 
 (defun consult-jj-conflict--historical-buffer (root absolute file)
+  "Create a historical conflict draft for FILE in ROOT.
+Use ABSOLUTE to select the major mode for the draft."
   (let ((buffer (generate-new-buffer (format "*jj %s at %.12s*" (consult-jj-conflicted-file-path file)
                                               (consult-jj-conflicted-file-commit-id file)))))
     (with-current-buffer buffer
@@ -1105,6 +1186,7 @@ With no ORDINALS, use SIDE for every conflict block."
     buffer))
 
 (defun consult-jj-conflict--load-draft (file receipt &optional absolute)
+  "Load FILE and RECEIPT into the current draft, using ABSOLUTE for mode setup."
   (save-restriction
     (widen)
     (let* ((root (consult-jj-conflicted-file-workspace file))
@@ -1117,7 +1199,8 @@ With no ORDINALS, use SIDE for every conflict block."
         (with-temp-buffer
           (insert text)
           (let ((source (current-buffer)) (inhibit-read-only t))
-            (with-current-buffer draft (replace-buffer-contents source)))))
+            (with-current-buffer draft
+              (replace-region-contents (point-min) (point-max) (lambda () source))))))
       (when absolute (let ((buffer-file-name absolute)) (set-auto-mode)))
       (setq buffer-file-coding-system coding consult-jj-conflict--draft-base text
             consult-jj-conflict--draft-file file
@@ -1141,6 +1224,7 @@ With no ORDINALS, use SIDE for every conflict block."
       (set-buffer-modified-p nil))))
 
 (defun consult-jj-conflict--save-draft ()
+  "Save the current draft through Jujutsu, returning non-nil when handled."
   (save-restriction
     (widen)
     (let ((text (buffer-substring-no-properties (point-min) (point-max))))
@@ -1150,6 +1234,7 @@ With no ORDINALS, use SIDE for every conflict block."
   t)
 
 (defun consult-jj-conflict--write-draft (text tick)
+  "Write draft TEXT if the current buffer still has modification TICK."
   (let* ((file (copy-consult-jj-conflicted-file consult-jj-conflict--draft-file))
          (path (consult-jj-conflicted-file-path file))
          (root (consult-jj-conflicted-file-workspace file))
@@ -1162,7 +1247,7 @@ With no ORDINALS, use SIDE for every conflict block."
                    (not (with-temp-buffer (insert base) (consult-jj-conflict--buffer-blocks)))))
       (user-error "Cannot write the non-text conflict in %.12s %s" revision path))
     (unless (equal base (consult-jj-conflict--contents root revision path))
-      (user-error "The source contents of %.12s %s changed. The draft has been retained" revision path))
+      (user-error "The source contents of %.12s %s changed.  The draft has been retained" revision path))
     (when (and consult-jj-conflict-modify-historical-conflict-confirm
                (not (y-or-n-p (format "Modify %s in commit %s? " path revision))))
       (user-error "Historical conflict save cancelled"))
@@ -1170,7 +1255,7 @@ With no ORDINALS, use SIDE for every conflict block."
           (consult-jj-conflicted-file-commit-id file) revision)
     (let ((consult-jj-jj--global-flags (consult-jj-conflict--rewrite-flags root revision)))
       (unless (= tick (buffer-chars-modified-tick))
-        (user-error "Draft changed during confirmation. Review it before saving"))
+        (user-error "Draft changed during confirmation.  Review it before saving"))
       (let* ((edit (consult-jj-conflict--draft-edit file receipt text))
              (operation (consult-jj-conflict--write-group root (list edit)))
              (successor (consult-jj-conflict--rewritten-at root operation revision (consult-jj-conflicted-file-change-id file))))
@@ -1182,6 +1267,7 @@ With no ORDINALS, use SIDE for every conflict block."
         (let ((consult-jj--commit-modified-root root)) (run-hooks 'consult-jj-commit-modified-hook))))))
 
 (defun consult-jj-conflict--record-draft (root edit revision)
+  "Record the draft resolution from EDIT at REVISION in ROOT."
   (let* ((file (consult-jj-conflict--edit-file edit))
          (receipt (consult-jj-conflict--edit-receipt edit))
          (text (consult-jj-conflict--contents root revision (consult-jj-conflicted-file-path file)))
@@ -1204,6 +1290,8 @@ With no ORDINALS, use SIDE for every conflict block."
     (consult-jj-conflict--remember root file receipt revision)))
 
 (defun consult-jj-conflict--normalized-rows (receipt submitted states ranges text revision)
+  "Map RECEIPT's submitted RANGES and STATES to materialized TEXT at REVISION.
+Use SUBMITTED as the draft before materialization."
   (let* ((layout (or (consult-jj-conflict--receipt-layout receipt) (consult-jj-conflict--receipt-original receipt)))
          (blocks (with-temp-buffer (insert text) (consult-jj-conflict--buffer-blocks)))
          (known (delq nil (copy-sequence ranges)))
@@ -1231,6 +1319,7 @@ With no ORDINALS, use SIDE for every conflict block."
     (seq-sort-by #'consult-jj-conflict--row-position #'< (nreverse rows))))
 
 (defun consult-jj-conflict--set-layout (receipt rows text)
+  "Update RECEIPT's block layout from ROWS in TEXT."
   (let ((layout (copy-consult-jj-conflicted-file (consult-jj-conflict--receipt-original receipt)))
         (cursor 1) ranges)
     (with-temp-buffer
@@ -1250,6 +1339,8 @@ With no ORDINALS, use SIDE for every conflict block."
             (consult-jj-conflict--receipt-terms receipt) (mapcar #'consult-jj-conflict--row-term rows)))))
 
 (defun consult-jj-conflict--saved-matches (submitted range state old-window text window blocks)
+  "Match a saved block by comparing SUBMITTED and TEXT around their windows.
+Use RANGE, STATE, OLD-WINDOW, WINDOW, and BLOCKS to constrain the match."
   (when window
     (let* ((body (substring submitted (1- (car range)) (1- (cdr range))))
            (conflict (eq state 'unresolved))
@@ -1266,6 +1357,7 @@ With no ORDINALS, use SIDE for every conflict block."
           (and (length= choices 1) choices)))))
 
 (defun consult-jj-conflict--window-sides (text window ranges)
+  "Return the sides between the conflict RANGES inside WINDOW in TEXT."
   (condition-case nil
       (mapcar (lambda (side)
                 (with-temp-buffer
@@ -1280,6 +1372,7 @@ With no ORDINALS, use SIDE for every conflict block."
     (error nil)))
 
 (defun consult-jj-conflict--draft-before-change (begin end)
+  "Discard draft markers when a change from BEGIN to END crosses a boundary."
   (when (< begin end)
     (setq consult-jj-conflict--draft-markers
           (mapcar (lambda (pair)
@@ -1289,6 +1382,7 @@ With no ORDINALS, use SIDE for every conflict block."
                   consult-jj-conflict--draft-markers))))
 
 (defun consult-jj-conflict--draft-edit (file receipt text)
+  "Build a draft edit for FILE from RECEIPT and the submitted TEXT."
   (let* ((blocks (consult-jj-conflict--buffer-blocks))
          (ranges (consult-jj-conflict--draft-ranges receipt text blocks))
          (states
@@ -1304,6 +1398,7 @@ With no ORDINALS, use SIDE for every conflict block."
                                       :text text :coding buffer-file-coding-system)))
 
 (defun consult-jj-conflict--draft-ranges (receipt text blocks)
+  "Match the blocks in TEXT to RECEIPT using the draft markers and BLOCKS."
   (let ((live (mapcar (lambda (pair) (and pair (cons (min (car pair) (cdr pair)) (max (car pair) (cdr pair)))))
                       consult-jj-conflict--draft-markers)))
     (if (not (and receipt (memq nil live))) live
@@ -1326,6 +1421,7 @@ With no ORDINALS, use SIDE for every conflict block."
                      (and old (consult-jj-conflict--replacement-range base old text blocks))))))))
 
 (defun consult-jj-conflict--marker-lines (block)
+  "Return the native conflict marker lines in BLOCK."
   (when (string-match (rx string-start (>= 7 "<")) block)
     (let* ((width (match-end 0))
            (markers (regexp-opt (mapcar (lambda (char) (make-string width char)) '(?< ?| ?= ?>))))
@@ -1333,6 +1429,7 @@ With no ORDINALS, use SIDE for every conflict block."
       (seq-filter (lambda (line) (string-match-p pattern line)) (string-lines block)))))
 
 (defun consult-jj-conflict--replacement-range (base old text blocks)
+  "Locate the replacement for OLD in TEXT using BASE and neighboring BLOCKS."
   (let* ((prefix (substring base 0 (1- (car old))))
          (suffix (substring base (1- (cdr old))))
          (start (1+ (length prefix)))
@@ -1343,6 +1440,8 @@ With no ORDINALS, use SIDE for every conflict block."
          (cons start end))))
 
 (defun consult-jj-conflict--file-position (buffer file working hunk)
+  "Move point in BUFFER to FILE's conflict or selected HUNK.
+When WORKING is non-nil, use the live block positions."
   (with-current-buffer buffer
     (unless smerge-mode (smerge-mode 1))
     (save-restriction
@@ -1373,6 +1472,7 @@ With no ORDINALS, use SIDE for every conflict block."
               ((null hunk) (point-min-marker)))))))
 
 (defun consult-jj-conflict--working-start (hunk blocks)
+  "Return the current start of HUNK among BLOCKS."
   (let* ((index (1- (consult-jj-conflicted-hunk-ordinal hunk)))
          (snapshot (consult-jj-conflicted-hunk-working-snapshot hunk)))
     (when-let* ((snapshot) (anchor (nth index (consult-jj-conflict--anchors snapshot blocks)))
@@ -1381,16 +1481,20 @@ With no ORDINALS, use SIDE for every conflict block."
       (car block))))
 
 (defun consult-jj-conflict--read-source ()
+  "Prompt for a commit whose conflicts should be browsed."
   (let ((default-directory (consult-jj--root)))
     (or (consult-jj-read-commit (funcall consult-jj-log-function default-directory 'default)
                                 "Source commit: ")
         (user-error "No source commit selected"))))
 
 (defun consult-jj-conflict--refresh-files (root scope source)
+  "Refresh the conflict files in SCOPE at SOURCE under ROOT."
   (condition-case err (consult-jj-conflict--files root scope source)
     (consult-jj-conflict-stale-revision (message "%s" (error-message-string err)) nil)))
 
 (defun consult-jj-conflict--files (root scope source &optional raw)
+  "Collect conflict files in SCOPE at SOURCE under ROOT.
+With RAW non-nil, omit files known only from recorded resolutions."
   (let* ((source (if (equal source "@") source (consult-jj-conflict--visible-source root source)))
          (template (concat "commit_id ++ \"\\0\" ++ change_id ++ \"\\0\" ++ current_working_copy ++ \"\\0\" ++ "
                            "conflicted_files.map(|f| f.path() ++ \"\\0\" ++ "
@@ -1413,6 +1517,8 @@ With no ORDINALS, use SIDE for every conflict block."
                                            (consult-jj-conflicted-file-path b))))))))
 
 (defun consult-jj-conflict--recorded-files (root scope id change working files)
+  "Merge recorded resolutions for CHANGE into FILES filtered by SCOPE.
+Use ID and WORKING to reconcile the records with the visible tree in ROOT."
   (let* ((records (gethash (list (file-truename root) change) consult-jj-conflict--receipts))
          (history (when records
                     (split-string (consult-jj-conflict--read root "--ignore-working-copy" "evolog" "-r" (consult-jj-conflict--revision id) "-G"
@@ -1436,6 +1542,7 @@ With no ORDINALS, use SIDE for every conflict block."
     files))
 
 (defun consult-jj-conflict--visible-source (root source)
+  "Resolve SOURCE to a unique visible conflict revision in ROOT."
   (let* ((consult-jj-jj--global-flags (cons "--ignore-working-copy" consult-jj-jj--global-flags))
          (visible (consult-jj-conflict--read root "log" "-G" "-r"
                                             (format "(%s & visible())" (consult-jj-conflict--revision source)) "-T" "commit_id")))
@@ -1458,6 +1565,7 @@ With no ORDINALS, use SIDE for every conflict block."
         (if (equal id source) successor (signal 'consult-jj-conflict-stale-revision (list source)))))))
 
 (defun consult-jj-conflict--current-receipt (root id fresh receipt)
+  "Reconcile RECEIPT at ID with FRESH conflict data in ROOT."
   (let* ((count (cl-count 'unresolved (consult-jj-conflict--receipt-states receipt)))
          (previous (car (consult-jj-conflict--receipt-versions receipt)))
          (blocks (and fresh (consult-jj-conflicted-file-blocks fresh)))
@@ -1478,6 +1586,8 @@ With no ORDINALS, use SIDE for every conflict block."
         (and (= count (length blocks)) receipt)))))
 
 (defun consult-jj-conflict--scope-receipt (root id path receipt working)
+  "Adapt RECEIPT for the file at ID and PATH in ROOT.
+WORKING selects working-copy rather than historical positions."
   (if (eq working (consult-jj-conflict--receipt-working receipt)) receipt
     (let ((copy (copy-consult-jj-conflict--receipt receipt)))
       (setf (consult-jj-conflict--receipt-working copy) working
@@ -1498,6 +1608,7 @@ With no ORDINALS, use SIDE for every conflict block."
               copy)))))))
 
 (defun consult-jj-conflict--reconcile (receipt text blocks)
+  "Match RECEIPT's stored blocks to the current BLOCKS in TEXT."
   (let* ((previous (consult-jj-conflict--receipt-canonical-text receipt))
          (ranges (consult-jj-conflict--receipt-canonical-ranges receipt))
          (windows (consult-jj-conflict--block-windows previous ranges text blocks))
@@ -1526,6 +1637,7 @@ With no ORDINALS, use SIDE for every conflict block."
         copy))))
 
 (defun consult-jj-conflict--block-windows (previous ranges text blocks)
+  "Find windows in TEXT for the old RANGES in PREVIOUS using current BLOCKS."
   (let ((old-lines (consult-jj-conflict--line-index previous))
         (new-lines (consult-jj-conflict--line-index text))
         (last 1) (lower 1) (upper (1+ (length text))) gaps limits)
@@ -1550,6 +1662,7 @@ With no ORDINALS, use SIDE for every conflict block."
                collect (cons lower limit)))))
 
 (defun consult-jj-conflict--line-index (text)
+  "Return an index of line positions in TEXT."
   (let ((index (make-hash-table :test #'equal)) (start 1))
     (dolist (line (string-lines text))
       (let ((end (min (1+ (length text)) (+ start (length line) 1))))
@@ -1558,6 +1671,7 @@ With no ORDINALS, use SIDE for every conflict block."
     index))
 
 (defun consult-jj-conflict--block-matches (text window blocks original sides)
+  "Find BLOCKS in WINDOW in TEXT that match ORIGINAL or its SIDES."
   (let ((matches
          (cl-loop for (start . end) in blocks
                   when (and original (<= (car window) start end (cdr window))
@@ -1580,6 +1694,7 @@ With no ORDINALS, use SIDE for every conflict block."
     matches))
 
 (defun consult-jj-conflict--ordered-matches (choices)
+  "Choose a unique ordered sequence from candidate block CHOICES."
   (let ((lower 1) (upper most-positive-fixnum) limits result)
     (catch 'ambiguous
       (dolist (row (reverse choices))
@@ -1596,12 +1711,16 @@ With no ORDINALS, use SIDE for every conflict block."
       (nreverse result))))
 
 (defun consult-jj-conflict--unlabelled (block)
+  "Remove the descriptive labels from native conflict BLOCK markers."
   (string-match (rx string-start (+ "<")) block)
   (let* ((width (match-end 0))
          (markers (mapcar (lambda (char) (make-string width char)) '(?< ?| ?>))))
     (replace-regexp-in-string (concat "^" (regexp-opt markers t) " .*$") "\\1" block)))
 
 (defun consult-jj-conflict--collect-file (root id change source path sides descriptions)
+  "Collect conflict details for PATH in ROOT at commit ID and CHANGE.
+SOURCE identifies the selection, SIDES counts the terms, and
+DESCRIPTIONS supplies the conflict description."
   (let* ((contents (consult-jj-conflict--contents root id path))
          (blocks (and (= sides 2) (not (string-match-p "\0" contents))
                       (with-temp-buffer
@@ -1620,6 +1739,8 @@ With no ORDINALS, use SIDE for every conflict block."
                         ((null blocks) "Non-text conflict")))))
 
 (defun consult-jj-conflict--contents (root revision path &optional working-style)
+  "Read PATH at REVISION in ROOT with Git-style conflict markers.
+When WORKING-STYLE is non-nil, use Jujutsu's configured marker style."
   (let ((coding-system-for-read 'undecided))
     (apply #'consult-jj-conflict--read root "--ignore-working-copy"
            (append (unless working-style '("--config" "ui.conflict-marker-style=\"git\""))
@@ -1627,14 +1748,17 @@ With no ORDINALS, use SIDE for every conflict block."
                          "--" (concat "root-file:" (json-encode-string path)))))))
 
 (defun consult-jj-conflict--revision (source)
+  "Return a revset for SOURCE, making full commit IDs exact."
   (if (string-match-p (rx string-start (or (= 40 hex-digit) (= 64 hex-digit)) string-end) source)
       (format "commit_id(%s)" source)
     source))
 
 (defun consult-jj-conflict--read (root &rest args)
+  "Return stdout from running jj with ARGS in ROOT."
   (consult-jj-jj--stdout root args))
 
 (defun consult-jj-conflict--buffer-blocks ()
+  "Return the conflict block ranges in the current buffer."
   (save-excursion
     (goto-char (point-min))
     (let ((max-width 0) blocks)
@@ -1649,6 +1773,7 @@ With no ORDINALS, use SIDE for every conflict block."
       (nreverse blocks))))
 
 (defun consult-jj-conflict--block-end (width label)
+  "Find the end of a conflict block with marker WIDTH and opener LABEL."
   (save-excursion
     (let ((from (point))
           (native (string-match-p "\\`conflict [0-9]+ of [0-9]+\\'" label)))
@@ -1666,58 +1791,29 @@ With no ORDINALS, use SIDE for every conflict block."
                end))))))
 
 (defun consult-jj-conflict--narrow (candidate)
+  "Return non-nil when CANDIDATE matches the active conflict-state filter."
   (eq (eq consult--narrow ?u)
       (if-let* ((hunk (get-text-property 0 'consult-jj-conflicted-hunk candidate)))
           (eq 'unresolved (consult-jj-conflicted-hunk-state hunk))
         (consult-jj-conflict--unresolved-p (get-text-property 0 'consult-jj-conflicted-file candidate)))))
 
 (defun consult-jj-conflict--unresolved-p (file)
+  "Return non-nil if FILE still has unresolved conflicts."
   (if-let* ((receipt (consult-jj-conflicted-file-receipt file)))
       (and (memq 'unresolved (consult-jj-conflict--receipt-states receipt)) t)
     (and (or (consult-jj-conflicted-file-unsupported file) (consult-jj-conflicted-file-blocks file)) t)))
 
-(defun consult-jj-conflict--annotate (candidate)
-  (when (and (bound-and-true-p marginalia-mode)
-             (bound-and-true-p consult-jj-marginalia-mode))
-    (if-let* ((hunk (get-text-property 0 'consult-jj-conflicted-hunk candidate)))
-        (consult-jj-marginalia--annotation hunk candidate consult-jj-marginalia-conflicted-hunk-annotations)
-      (consult-jj-marginalia--annotation (get-text-property 0 'consult-jj-conflicted-file candidate)
-                                         candidate consult-jj-marginalia-conflicted-file-annotations))))
-
-(defun consult-jj-conflict-hunk-state (hunk _candidate)
-  (pcase (consult-jj-conflicted-hunk-state hunk)
-    ('unresolved "Unresolved") ('upper "Resolved upper")
-    ('lower "Resolved lower") ('manual "Resolved manually")))
-
-(defun consult-jj-conflict-hunk-ordinal (hunk _candidate)
-  (format "%d of %d" (consult-jj-conflicted-hunk-ordinal hunk)
-          (length (consult-jj-conflicted-file-blocks (consult-jj-conflicted-hunk-file hunk)))))
-
-(defun consult-jj-conflict-file-state (file _candidate)
-  (if (consult-jj-conflict--unresolved-p file) "Unresolved" "Resolved"))
-
-(defun consult-jj-conflict-file-count (file _candidate)
-  (unless (consult-jj-conflicted-file-unsupported file)
-    (let ((count (length (consult-jj-conflicted-file-blocks file)))
-          (receipt (consult-jj-conflicted-file-receipt file)))
-      (format "%d of %d unresolved" (if receipt (cl-count 'unresolved (consult-jj-conflict--receipt-states receipt))
-                                      count) count))))
-
-(defun consult-jj-conflict-file-sides (file _candidate)
-  (format "%d-sided" (consult-jj-conflicted-file-sides file)))
-
-(defun consult-jj-conflict-file-details (file _candidate)
-  (when-let* ((details (delq nil (list (consult-jj-conflicted-file-unsupported file)
-                                       (consult-jj-conflicted-file-description file)))))
-    (string-join details " · ")))
-
 (defun consult-jj-conflict--file-rows (files _root)
+  "Build completion candidates for conflicted FILES."
   (mapcar (lambda (file) (propertize (consult-jj-conflicted-file-path file)
                                      'consult-jj-conflicted-file file))
           files))
 
 ;;;###autoload
 (defun consult-jj-conflicted-commits (&optional prefix)
+  "Open the commit log narrowed to conflicted commits.
+Interactively, choose and visit a commit.  With a universal PREFIX,
+start at the broadest configured log tier."
   (interactive "P")
   (let* ((this-command 'consult-jj-log)
          (settings (copy-sequence (alist-get this-command consult--customize-alist)))

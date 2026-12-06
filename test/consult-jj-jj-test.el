@@ -18,15 +18,19 @@ index 1111111..2222222 100644
 -before
 +after
 ")
-        call)
+        (metadata (concat "{\"commit_id\":\"abc\",\"change_id\":\"def\",\"conflicts\":[],"
+                          "\"files\":[{\"path\":\"file.txt\",\"status\":\"modified\"}]}"))
+        calls)
     (cl-letf (((symbol-function 'consult-jj-jj--run)
                (lambda (root &rest args)
-                 (setq call (cons root args))
-                 diff)))
+                 (push (cons root args) calls)
+                 (concat metadata "\0" diff))))
       (let ((hunk (car (consult-jj-collect-hunks "/repo/"))))
-        (should (equal call '("/repo/" "diff" "--git" "-r" "@")))
+        (should (equal calls
+                       (list (list "/repo/" "log" "--no-graph" "--revision" "@"
+                                   "--template" consult-jj-jj--modified-changes-template))))
         (should (consult-jj-hunk-p hunk))
-        (should (equal (consult-jj-hunk-root hunk) "/repo/"))
+        (should (equal (consult-jj-hunk-new-path hunk) "file.txt"))
         (should (equal (consult-jj-hunk-source-rev hunk) "@"))))))
 
 (provide 'consult-jj-jj-test)

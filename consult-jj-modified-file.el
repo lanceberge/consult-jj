@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -28,9 +27,7 @@ in the selected revision."
 
 (defun consult-jj-modified-file-create (&rest arguments)
   "Create a modified file from keyword ARGUMENTS.
-An omitted or nil `:source-rev' is normalized to `@'.  The obsolete `:root'
-keyword is accepted but ignored so repository context is never retained in
-the target."
+`:source-rev' defaults to `@'.  The obsolete `:root' keyword is ignored."
   (setq arguments (copy-sequence arguments))
   (cl-remf arguments :root)
   (unless (plist-get arguments :source-rev)

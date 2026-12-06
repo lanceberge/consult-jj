@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
@@ -46,8 +45,8 @@ When nil, do not run a command after cloning."
 
 ;;;###autoload
 (defun consult-jj-git-init ()
-  "Initialize a Git-backed Jujutsu repository.
-See `consult-jj-git-init-prompt-directory' and `consult-jj-git-init-hook'."
+  "Initialize a Git-backed Jujutsu repository in the current directory.
+If `consult-jj-git-init-prompt-directory' is enabled, choose a directory."
   (interactive)
   (let* ((directory (if consult-jj-git-init-prompt-directory
                         (read-directory-name "Initialize repository in: " nil nil t)
@@ -60,7 +59,8 @@ See `consult-jj-git-init-prompt-directory' and `consult-jj-git-init-hook'."
 (defun consult-jj-git-clone (&optional url parent-directory)
   "Clone Git repository URL under PARENT-DIRECTORY using Jujutsu.
 Interactively, offer to use a recognized Git URL from the system clipboard,
-then prompt for an existing parent directory."
+then prompt for an existing parent directory.  Run
+`consult-jj-git-clone-command' in the clone when configured."
   (interactive
    (list (consult-jj-git--read-clone-url)
          (read-directory-name
@@ -83,7 +83,8 @@ then prompt for an existing parent directory."
 
 ;;;###autoload
 (defun consult-jj-git-fetch (&optional remotes)
-  "Fetch Git remotes for the current Jujutsu repository."
+  "Fetch one Git remote candidate or a list of REMOTES.
+Interactively, run jj git fetch with Jujutsu's default remote selection."
   (interactive)
   (let ((root (consult-jj--root)))
     (apply #'consult-jj-jj--run root "git" "fetch"
@@ -95,8 +96,9 @@ then prompt for an existing parent directory."
 
 ;;;###autoload
 (defun consult-jj-git-push (&optional target)
-  "Push a local bookmark on COMMIT, or push defaults when COMMIT is nil.
-When COMMIT has no local bookmark, offer to set one before pushing."
+  "Push to a Git remote TARGET or push the local bookmark on a commit TARGET.
+Interactively, run jj git push with Jujutsu's default selection.
+For a commit, prompt for a description or bookmark when needed."
   (interactive)
   (let* ((root (consult-jj--root))
          (remote (and (consult-jj-git-remote-p target) target))
@@ -110,6 +112,7 @@ When COMMIT has no local bookmark, offer to set one before pushing."
       (message "Pushed to remote"))))
 
 (defun consult-jj-git--push-bookmark (commit root)
+  "Choose or set a local bookmark on COMMIT in ROOT before pushing."
   (let ((enable-recursive-minibuffers t)
         (bookmark (car (consult-jj-commit-bookmarks commit))))
     (if (string-blank-p (or (consult-jj-commit-description commit) ""))
@@ -154,7 +157,7 @@ When COMMIT has no local bookmark, offer to set one before pushing."
   "Run Git with ARGS against GIT-DIR and return its output."
   (with-temp-buffer
     (unless (equal 0 (apply #'process-file "git" nil t nil "--git-dir" git-dir args))
-      (user-error "consult-jj: git failed: %s" (string-trim (buffer-string))))
+      (user-error "Consult-jj: git failed: %s" (string-trim (buffer-string))))
     (buffer-string)))
 
 (defun consult-jj-git--read-clone-url ()

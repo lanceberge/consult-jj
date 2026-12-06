@@ -2,11 +2,10 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1"))
 
 ;;; Commentary:
 
-;; A parser for Git-format diffs. This turns diff text into
+;; A parser for Git-format diffs.  This turns diff text into
 ;; `consult-jj-hunk' objects.
 
 ;;; Code:
@@ -45,9 +44,9 @@
 
 ;;;###autoload
 (defun consult-jj-diff (&optional from to)
-  "Browse the directional tree diff from FROM to TO.
-Read either missing revision through `consult-jj-read-revision'.  Bookmark
-and Tag references stay symbolic; Commit objects use exact commit IDs."
+  "Choose a changed file in the diff from FROM to TO and display its patch.
+Interactively, read the two revisions in order.  Each may be a commit,
+bookmark, tag, or revset string.  Read either missing revision."
   (interactive)
   (consult-jj-diff--with-revisions from to #'consult-jj-diff--browse-files))
 
@@ -190,14 +189,15 @@ With nil FROM, read the change introduced by TO relative to its parents."
     hunks))
 
 (defun consult-jj-diff--revision-args (from to)
-  "Return jj diff arguments for an explicit comparison or TO's introduced change."
+  "Return jj diff arguments for a comparison from FROM to TO, or for TO alone."
   (if from (list "--from" from "--to" to) (list "-r" to)))
 
 (declare-function consult-jj-ediff--staged-comparison "consult-jj-ediff")
 (defvar consult-jj-jj--hunk-snapshots)
 
 (defun consult-jj-diff--hunk-section (hunks root &optional context)
-  "Render selected HUNKS of one file, retaining its full comparison for Ediff."
+  "Render selected HUNKS of one file, using ROOT for the Ediff comparison.
+Use CONTEXT as the revision pair when the hunks have no saved comparison."
   (let* ((hunk (car hunks))
          (old (consult-jj-hunk-old-path hunk))
          (new (consult-jj-hunk-new-path hunk))
@@ -240,7 +240,8 @@ With nil FROM, read the change introduced by TO relative to its parents."
 
 ;;;###autoload
 (defun consult-jj-diff-hunks (files)
-  "Browse one collective hunk list from comparison FILES."
+  "Browse the hunks from one or more comparison FILES.
+Use as an Embark action on files in the `consult-jj-diff' picker."
   (interactive)
   (unless (and (proper-list-p files) files
                (cl-every #'consult-jj-modified-file-p files))
@@ -309,7 +310,10 @@ With nil FROM, read the change introduced by TO relative to its parents."
 
 ;;;###autoload
 (defun consult-jj-diff-show (targets &optional root)
-  "Display comparison TARGETS in the reusable diff buffer under ROOT."
+  "Display selected comparison TARGETS in a reusable diff buffer.
+Use as an Embark action on comparison files or comparison hunks.
+Pass a list of one target type.  ROOT defaults to the active comparison's
+repository, then to the current repository."
   (interactive)
   (unless (and (proper-list-p targets) targets)
     (user-error "consult-jj: Diff display needs a target set"))
@@ -324,7 +328,7 @@ With nil FROM, read the change introduced by TO relative to its parents."
                                     (list consult-jj-diff--from consult-jj-diff--to))))
 
 (defun consult-jj-diff--display-hunks (hunks root &optional context)
-  "Show HUNKS in the persistent diff buffer with Ediff for each file.
+  "Show HUNKS in the persistent diff buffer and use ROOT for Ediff.
 CONTEXT supplies fallback revisions for hunks without a recorded comparison."
   (consult-jj--display-diff
    (mapconcat (lambda (group) (consult-jj-diff--hunk-section (cdr group) root context))
@@ -333,10 +337,10 @@ CONTEXT supplies fallback revisions for hunks without a recorded comparison."
 
 ;;;###autoload
 (defun consult-jj-diff-revert (targets &optional from to root)
-  "Undo comparison TARGETS from FROM to TO in the working-copy commit.
-TARGETS must be a homogeneous list of comparison files or hunks.  The
-selected inverse patch is applied to `@' in one Jujutsu diffedit operation.
-FROM and TO default to the active Diff browser's ordered revisions."
+  "Reverse the patch for TARGETS from FROM to TO in ROOT's working copy.
+Use as an Embark action on comparison files or comparison hunks.
+Pass a list of one target type.  Missing FROM, TO, and ROOT come from
+the active comparison.  ROOT can also default to the current repository."
   (interactive)
   (unless (and (proper-list-p targets) targets)
     (user-error "consult-jj: Diff revert needs a target set"))
@@ -376,12 +380,12 @@ FROM and TO default to the active Diff browser's ordered revisions."
             (run-hooks 'consult-jj-commit-modified-hook))
         (delete-file patch-file)))))
 
-(defun consult-jj-diff-parse-diff (diff &optional root source-rev)
+(defun consult-jj-diff-parse-diff (diff &optional _root source-rev)
   "Parse git DIFF text into a list of `consult-jj-hunk'.
 SOURCE-REV is stamped onto every returned hunk and defaults to `@'.
-ROOT is accepted as collection context but is not retained by targets."
+The optional _ROOT argument is retained for existing callers."
   (mapcan (lambda (block)
-            (consult-jj-diff--parse-file-block block root source-rev))
+            (consult-jj-diff--parse-file-block block source-rev))
           (consult-jj-diff--split-files (split-string (string-remove-suffix "\n" diff) "\n"))))
 
 (defun consult-jj-diff--split-files (lines)
@@ -397,9 +401,8 @@ ROOT is accepted as collection context but is not retained by targets."
     (when current (push (nreverse current) blocks))
     (nreverse blocks)))
 
-(defun consult-jj-diff--parse-file-block (block root source-rev)
-  "Parse a file BLOCK into hunks stamped with SOURCE-REV.
-ROOT is collection context and is not retained by the returned targets."
+(defun consult-jj-diff--parse-file-block (block source-rev)
+  "Parse a file BLOCK into hunks stamped with SOURCE-REV."
   (let ((old-path nil) (new-path nil) (status nil)
         (binary nil) (mode-change nil)
         (header '()) (body '()) (in-hunks nil))
@@ -520,6 +523,7 @@ ROOT is collection context and is not retained by the returned targets."
 
 ;; TODO do I even need this?
 (defun consult-jj-diff--strip-prefix (path)
+  "Remove the Git a/ or b/ path prefix from PATH."
   (if (save-match-data (string-match "\\`[a-z]/" path)) (substring path 2) path))
 
 (provide 'consult-jj-diff)

@@ -1,14 +1,15 @@
 ;;; consult-jj.el --- Browse Jujutsu changes with Consult -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron
+;; URL: https://github.com/lanceberge/consult-jj
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "28.1") (consult "2.0") (transient "0.3.0"))
 ;; Version: 0.1.0
 
 ;;; Commentary:
 
-;; Provide commands: `consult-jj-modified-files' and `consult-jj-modified-hunks' to
-;; browse changes in the Jujutsu working-copy commit with Consult previews.
+;; Browse Jujutsu revisions, history, diffs, conflicts, bookmarks, and
+;; workspaces with Consult.  Edit commits and resolve conflicts from Emacs.
 
 ;;; Code:
 
@@ -167,8 +168,9 @@ integration extensions can use it to clear package-specific selection state."
 
 ;;;###autoload
 (defun consult-jj-bookmark (&optional target)
-  "Select a bookmark and create a new child there.
-TARGET may be a commit or a Git remote whose bookmarks to browse."
+  "Choose a bookmark and create a child commit at its target.
+Interactively, browse all bookmarks.  A commit TARGET offers its attached
+bookmarks first.  A Git remote TARGET limits the picker to that remote."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
@@ -193,9 +195,10 @@ TARGET may be a commit or a Git remote whose bookmarks to browse."
 
 ;;;###autoload
 (defun consult-jj-bookmark-move (&optional source destination)
-  "Move local bookmark SOURCE to DESTINATION.
-SOURCE is a bookmark or a commit from which to choose a bookmark.
-DESTINATION is a structured commit."
+  "Move the local bookmark named by SOURCE to commit DESTINATION.
+Interactively, choose the bookmark, then choose its destination commit.
+SOURCE can be a local bookmark, a remote bookmark, or a commit with
+bookmarks.  If a remote bookmark has no local counterpart, ask to track it."
   (interactive)
   (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
          (default-directory root)
@@ -235,10 +238,10 @@ DESTINATION is a structured commit."
 (defun consult-jj-bookmark-set (&optional target name)
   "Set local bookmark NAME at TARGET.
 TARGET is a structured bookmark, structured commit, or Jujutsu revision
-string.  With a universal prefix, use the working-copy commit without prompting
-for TARGET.  With a positive numeric prefix N, use the Nth first-parent
-ancestor, written as `@' followed by N minus signs.  Lisp callers that supply
-TARGET and NAME do not prompt.  Return the bookmark name when it is set."
+string.  Interactively, choose a target and a bookmark name.  A universal
+prefix uses the working-copy commit.  A nonnegative numeric prefix N uses
+`@' followed by N minus signs.  That revset must identify one commit.
+Return the bookmark name when it is set."
   (interactive
    (list
     (cond
@@ -329,7 +332,7 @@ prompt for one local bookmark."
       (message "Pushed to remote"))))
 
 (defun consult-jj--bookmark-push-ready-p (target root)
-  "Offer to describe TARGET before pushing one of its attached local bookmarks."
+  "Offer to describe TARGET in ROOT before pushing an attached local bookmark."
   (or (not (consult-jj-commit-p target))
       (not (string-blank-p (or (consult-jj-commit-description target) "")))
       (null (consult-jj-bookmark--local-refs-on-commit target))
@@ -432,7 +435,8 @@ bookmark offered as the default candidate."
 (defun consult-jj--read-bookmark
     (bookmarks prompt &optional live-root default remote)
   "Read one of BOOKMARKS using PROMPT, or return nil.
-When LIVE-ROOT is non-nil, register a refreshable bookmark session there.
+With LIVE-ROOT, refresh the list there.  With REMOTE, only include bookmarks
+from that remote when refreshing.
 DEFAULT, when non-nil, is the bookmark offered as the default candidate."
   (let* ((candidates (consult-jj--bookmark-candidates bookmarks))
          (default-candidate
@@ -528,9 +532,10 @@ Read either omitted commit from the structured Jujutsu log."
 ;;;###autoload
 (defun consult-jj-commit-abandon (&optional commit confirmed root)
   "Abandon one COMMIT and rebase its descendants.
-COMMIT may be a structured commit candidate or revision string.  When
-CONFIRMED is non-nil, do not request confirmation before mutating.  ROOT is
-the repository root."
+Interactively, select a commit and confirm if
+`consult-jj-commit-abandon-confirm' is enabled.
+COMMIT can be a commit candidate or a revset that resolves to one commit.
+With CONFIRMED, skip confirmation.  ROOT defaults to the current repository."
   (interactive)
   (setq root (or root (consult-jj--root)))
   (let ((default-directory root))
@@ -590,6 +595,10 @@ See `consult-jj-commit-revert-confirm' and `consult-jj-commit-modified-hook'."
 
 ;;;###autoload
 (defun consult-jj-edit (&optional revision)
+  "Make REVISION the working-copy commit.
+REVISION may be a commit, bookmark, tag, or revset string.
+Interactively, prompt for a revision.  The option
+`consult-jj-edit-immutable-policy' controls editing immutable commits."
   (interactive)
   (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
          (default-directory root)
@@ -616,9 +625,9 @@ See `consult-jj-commit-revert-confirm' and `consult-jj-commit-modified-hook'."
 ;;;###autoload
 (defun consult-jj-commit-describe (&optional commit description)
   "Replace COMMIT's description with DESCRIPTION.
-COMMIT may be a structured commit candidate or revision string.  When
-DESCRIPTION is supplied, skip the editor.  For an immutable commit, ask
-for confirmation before reading the description."
+Interactively, choose a commit and edit its existing description.
+COMMIT can be a commit candidate or revision string.  A supplied DESCRIPTION
+skips the editor.  An immutable commit requires confirmation before editing."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
@@ -733,10 +742,10 @@ cancel with \\[consult-jj-description-cancel]")))
 ;;;###autoload
 (defun consult-jj-new-dwim (&optional targets description no-edit root)
   "Create a new commit on `@' or choose placement relative to TARGETS.
-When TARGETS is nil, immediately create one child commit on `@'.  Otherwise,
-delegate the unchanged revision target set to `consult-jj-new'.  DESCRIPTION is
-the new commit description.  When NO-EDIT is non-nil, do not make the new
-commit the working-copy commit."
+Interactively, create a child of `@'.  With a prefix, read DESCRIPTION first.
+Pass revision TARGETS to `consult-jj-new' to choose placement.
+With NO-EDIT, leave the working-copy commit in place.
+ROOT defaults to the current repository."
   (interactive
    (list nil (when current-prefix-arg
                (read-string "Description: " ""))))
@@ -746,11 +755,11 @@ commit the working-copy commit."
 
 ;;;###autoload
 (defun consult-jj-new (&optional targets description no-edit root)
-  "Create a new empty commit relative to TARGETS using chosen placement.
-TARGETS must be a non-empty revision target set.  When it is nil, read one
-revision target under ROOT.  DESCRIPTION is the
-new commit description.  When NO-EDIT is non-nil, do not make the new commit
-the working-copy commit."
+  "Create an empty commit before, after, or on top of TARGETS.
+Interactively, choose one revision, then choose where to put the new commit.
+With a prefix, read DESCRIPTION first.  TARGETS can be a list of commits,
+bookmarks, tags, or revision strings.  With NO-EDIT, keep the current
+working-copy commit.  ROOT defaults to the current repository."
   (interactive
    (list nil (when current-prefix-arg
                (read-string "Description: " ""))))
@@ -771,9 +780,9 @@ the working-copy commit."
 ;;;###autoload
 (defun consult-jj-new-after (&optional targets description no-edit root)
   "Insert a new empty commit after TARGETS.
-When TARGETS is nil, read one revision target under ROOT.
-DESCRIPTION is the new commit description.  When NO-EDIT is non-nil, do not
-make the new commit the working-copy commit."
+Interactively, choose a revision.  With a prefix, read DESCRIPTION first.
+With NO-EDIT, keep the current working-copy commit.
+See `consult-jj-new' for accepted TARGETS and the default ROOT."
   (interactive
    (list nil (when current-prefix-arg
                (read-string "Description: " ""))))
@@ -783,9 +792,9 @@ make the new commit the working-copy commit."
 ;;;###autoload
 (defun consult-jj-new-before (&optional targets description no-edit root)
   "Insert a new empty commit before TARGETS.
-When TARGETS is nil, read one revision target under ROOT.
-DESCRIPTION is the new commit description.  When NO-EDIT is non-nil, do not
-make the new commit the working-copy commit."
+Interactively, choose a revision.  With a prefix, read DESCRIPTION first.
+With NO-EDIT, keep the current working-copy commit.
+See `consult-jj-new' for accepted TARGETS and the default ROOT."
   (interactive
    (list nil (when current-prefix-arg
                (read-string "Description: " ""))))
@@ -794,10 +803,10 @@ make the new commit the working-copy commit."
 
 ;;;###autoload
 (defun consult-jj-new-onto (&optional targets description no-edit root)
-  "Create a new empty child commit of TARGETS.
-When TARGETS is nil, read one revision target under ROOT.
-DESCRIPTION is the new commit description.  When NO-EDIT is non-nil, do not
-make the new commit the working-copy commit."
+  "Create an empty commit with TARGETS as its parents.
+Interactively, choose a revision.  With a prefix, read DESCRIPTION first.
+With NO-EDIT, keep the current working-copy commit.
+See `consult-jj-new' for accepted TARGETS and the default ROOT."
   (interactive
    (list nil (when current-prefix-arg
                (read-string "Description: " ""))))
@@ -815,13 +824,13 @@ make the new commit the working-copy commit."
 
 ;;;###autoload
 (defun consult-jj-merge (&optional targets multiple root)
-  "Create a merge by running jj new on `TARGETS'. Through an interactive call, prompt for two revisions.
-If you want to merge more than two revisions, run with universal prefix. This will prompt for revisions
-to be merged until `consult-jj-merge-finish' is called (default is M-RET in `consult-jj-merge-minibuffer-mode').
-This will terminate the merge on the selected revision in the minibuffer.
+  "Create a merge by running jj new on TARGETS in ROOT.
+Interactively, prompt for two revisions.  When MULTIPLE is non-nil,
+keep prompting for parents until you invoke
+`consult-jj-merge-finish' (bound to M-RET in the minibuffer).
 
-If called through `embark-act', prompt for a second revision. If called through `embark-act-all' with 2+
-revisions, create a new commit on top of all of them."
+From `embark-act', prompt for a second revision.  From `embark-act-all'
+with two or more revisions, create a new commit on top of all of them."
   (interactive (list nil current-prefix-arg))
   (unless (proper-list-p targets)
     (user-error "consult-jj: Merge targets must be a list of revisions"))
@@ -842,6 +851,8 @@ revisions, create a new commit on top of all of them."
      (key-binding (kbd "RET")))))
 
 (defun consult-jj--read-merge-parents (first multiple root)
+  "Read merge parents in ROOT, starting with FIRST when provided.
+When MULTIPLE is non-nil, keep reading until the user finishes."
   (when-let* ((first (or first
                          (consult-jj-read-revision "First merge parent: " root))))
     (if (not multiple)
@@ -868,15 +879,15 @@ revisions, create a new commit on top of all of them."
 
 ;;;###autoload
 (defun consult-jj-rebase (&optional source destination root selection arrangement)
-  "Rebase SOURCE relative to DESTINATION using SELECTION and chosen placement.
-SOURCE may be a structured commit candidate, a list of Commit candidates, or
-a revision string.  DESTINATION
-may be a structured bookmark, tag, or commit candidate, or a revision string.
-Read an omitted SOURCE from the revision selector and an omitted
-DESTINATION from the revision selector under ROOT.  Then display the placement
-transient.  SELECTION is `source' for the commit and its descendants or
-`revision' for the commit only.  For multiple Commits, ARRANGEMENT is `stack'
-or `each'; when nil, choose it through a transient."
+  "Rebase SOURCE before, after, or onto DESTINATION.
+Interactively, choose both revisions, choose whether to include the source's
+descendants, then choose placement.  A universal prefix includes descendants.
+Either revision may be a commit, bookmark, tag, or revision string.  SOURCE
+may also be a list of commit candidates.  For one source, SELECTION is
+`source' to include descendants or `revision' for just the commit.  For
+several source commits, ARRANGEMENT is `stack' to chain them or
+`each' to move each separately.  With nil, choose an arrangement in the menu.
+ROOT defaults to the current repository."
   (interactive
    (list nil nil nil
          (and (equal current-prefix-arg '(4)) 'source)))
@@ -895,14 +906,10 @@ or `each'; when nil, choose it through a transient."
 
 ;;;###autoload
 (defun consult-jj-rebase-onto (&optional source destination root selection arrangement)
-  "Rebase SOURCE onto DESTINATION under ROOT using SELECTION.
-SOURCE may be a structured commit candidate, a list of Commit candidates, or
-a revision string.  DESTINATION
-may be a structured bookmark, tag, or commit candidate, or a revision string.
-Read an omitted SOURCE and DESTINATION from the
-revision selector.  SELECTION is `source' for the commit and its descendants
-or `revision' for the commit only.  ARRANGEMENT selects `stack' or `each' for
-multiple Commits."
+  "Rebase SOURCE onto DESTINATION.
+Interactively, choose both revisions and whether to include descendants.
+A universal prefix includes descendants.  See `consult-jj-rebase' for
+target types and the ROOT, SELECTION, and ARRANGEMENT arguments."
   (interactive
    (or (consult-jj--transient-scope)
        (list nil nil nil
@@ -912,14 +919,10 @@ multiple Commits."
 
 ;;;###autoload
 (defun consult-jj-rebase-after (&optional source destination root selection arrangement)
-  "Rebase SOURCE after DESTINATION under ROOT using SELECTION.
-SOURCE may be a structured commit candidate, a list of Commit candidates, or
-a revision string.  DESTINATION
-may be a structured bookmark, tag, or commit candidate, or a revision string.
-Read an omitted SOURCE and DESTINATION from the
-revision selector.  SELECTION is `source' for the commit and its descendants
-or `revision' for the commit only.  ARRANGEMENT selects `stack' or `each' for
-multiple Commits."
+  "Insert SOURCE after DESTINATION by rebasing.
+Interactively, choose both revisions and whether to include descendants.
+A universal prefix includes descendants.  See `consult-jj-rebase' for
+target types and the ROOT, SELECTION, and ARRANGEMENT arguments."
   (interactive
    (or (consult-jj--transient-scope)
        (list nil nil nil
@@ -929,14 +932,10 @@ multiple Commits."
 
 ;;;###autoload
 (defun consult-jj-rebase-before (&optional source destination root selection arrangement)
-  "Rebase SOURCE before DESTINATION under ROOT using SELECTION.
-SOURCE may be a structured commit candidate, a list of Commit candidates, or
-a revision string.  DESTINATION
-may be a structured bookmark, tag, or commit candidate, or a revision string.
-Read an omitted SOURCE and DESTINATION from the
-revision selector.  SELECTION is `source' for the commit and its descendants
-or `revision' for the commit only.  ARRANGEMENT selects `stack' or `each' for
-multiple Commits."
+  "Insert SOURCE before DESTINATION by rebasing.
+Interactively, choose both revisions and whether to include descendants.
+A universal prefix includes descendants.  See `consult-jj-rebase' for
+target types and the ROOT, SELECTION, and ARRANGEMENT arguments."
   (interactive
    (or (consult-jj--transient-scope)
        (list nil nil nil
@@ -950,16 +949,23 @@ multiple Commits."
   ["Selected commits"
    ("s" "Stack selected commits" consult-jj--rebase-stack)
    ("e" "Rebase each onto destination" consult-jj--rebase-each)]
+  (declare (interactive-only nil))
   (interactive (list nil nil nil nil))
   (transient-setup 'consult-jj--rebase-arrangement nil nil
                    :scope (list source destination root placement)))
 
 (defun consult-jj--rebase-stack (source destination root placement)
+  "Rebase SOURCE commits as a stack relative to DESTINATION in ROOT.
+Use PLACEMENT to position the stack.
+Interactively, take the arguments from the active rebase menu."
   (interactive (consult-jj--transient-scope))
   (consult-jj--continue-rebase
    source destination root placement 'revision 'stack))
 
 (defun consult-jj--rebase-each (source destination root placement)
+  "Rebase each SOURCE commit separately relative to DESTINATION in ROOT.
+Use PLACEMENT to position each commit.
+Interactively, take the arguments from the active rebase menu."
   (interactive (consult-jj--transient-scope))
   (consult-jj--continue-rebase
    source destination root placement 'revision 'each))
@@ -970,20 +976,23 @@ multiple Commits."
   ["Selection"
    ("s" "Commit and descendants" consult-jj--rebase-select-source)
    ("r" "Commit only" consult-jj--rebase-select-revision)]
+  (declare (interactive-only nil))
   (interactive (list nil nil nil nil))
   (transient-setup 'consult-jj--rebase-selection nil nil
                    :scope (list source destination root placement)))
 
 (defun consult-jj--rebase-select-source
     (source destination root placement)
-  "Resume a rebase of SOURCE and its descendants using saved state."
+  "Rebase SOURCE and its descendants relative to DESTINATION in ROOT.
+Use PLACEMENT and the active rebase menu state when interactive."
   (interactive (consult-jj--transient-scope))
   (consult-jj--continue-rebase
    source destination root placement 'source))
 
 (defun consult-jj--rebase-select-revision
     (source destination root placement)
-  "Resume a rebase of only SOURCE using saved state."
+  "Rebase only SOURCE relative to DESTINATION in ROOT.
+Use PLACEMENT and the active rebase menu state when interactive."
   (interactive (consult-jj--transient-scope))
   (consult-jj--continue-rebase
    source destination root placement 'revision))
@@ -994,6 +1003,7 @@ multiple Commits."
    ("a" "After" consult-jj--place-after)
    ("b" "Before" consult-jj--place-before)
    ("o" "Onto" consult-jj--place-onto)]
+  (declare (interactive-only nil))
   (interactive (list nil nil))
   (transient-setup 'consult-jj--placement nil nil
                    :scope (list operation arguments)))
@@ -1116,9 +1126,10 @@ When COMMIT is nil, read one through the shared structured commit reader."
 
 ;;;###autoload
 (defun consult-jj-modified-hunks (&optional hunks)
-  "Pick a modified hunk in the current project with Consult preview.
-Hunks come from the Jujutsu working-copy commit `@'.  With a universal prefix,
-prompt for a source commit and browse the hunks introduced by that commit."
+  "Browse modified hunks with Consult preview.
+Interactively, list hunks in the working-copy commit `@'.
+With a universal prefix, choose a commit and list the hunks it introduced.
+When HUNKS is supplied, browse those hunk candidates from one revision."
   (interactive)
   (when hunks
     (unless (and (cl-every #'consult-jj-hunk-p hunks)
@@ -1186,8 +1197,9 @@ prompt for a source commit and browse the hunks introduced by that commit."
 
 ;;;###autoload
 (defun consult-jj-view-diff-in-revision (&optional revision file)
-  "Display FILE's introduced change at REVISION in a diff buffer.
-Interactively, read either missing value from the current project."
+  "Display the patch for FILE introduced by REVISION.
+Interactively, choose a revision, then choose among the files it modified.
+REVISION can be a commit, bookmark, tag, or revision string.  FILE is a path."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root))
@@ -1207,8 +1219,9 @@ Interactively, read either missing value from the current project."
 ;;;###autoload
 (defun consult-jj-view-file-in-revision (&optional revision file root)
   "Display FILE's complete contents at REVISION in a read-only buffer.
-Read missing arguments from the project at ROOT, defaulting to the current
-project.  See `consult-jj-view-file-buffer-name'."
+Interactively, choose a revision, then a path from that revision's tree.
+REVISION can be a commit, bookmark, tag, or revision string.
+ROOT defaults to the current repository."
   (interactive)
   (let* ((root (or root (consult-jj--root)))
          (default-directory root))
@@ -1286,13 +1299,13 @@ Interactively, restore all modified hunks in the current project."
 (cl-defun consult-jj-squash
     (targets &key destination source-rev root)
   "Squash modified-file or modified-hunk TARGETS into a destination commit.
-Interactively, squash all modified hunks in the working copy into its parent
-(`@-').  With a prefix argument, prompt for the destination commit.
+Interactively, squash all modified hunks in the working copy into its parent,
+`@-'.  With a prefix argument, prompt for the destination commit.
 From Lisp, always prompt.  An optional DESTINATION revset supplies the
 default commit for the prompt.
 SOURCE-REV names the commit that owns the selected changes and defaults to
 `@'.  ROOT defaults through `consult-jj--root'.
-If the selected destination has been rewritten, follow its unique visible successor.
+If the destination has been rewritten, follow its unique visible successor.
 `consult-jj-squash-immutable-policy' controls rewrites when either commit is
 immutable."
   (interactive
@@ -1337,9 +1350,10 @@ immutable."
 ;;;###autoload
 (defun consult-jj-commit-squash
     (&optional source destination description-policy root)
-  "Squash whole changes from SOURCE into DESTINATION.
+  "Squash the full diff from SOURCE into DESTINATION.
 SOURCE may be one structured commit candidate or revision string, or a list of
 them.  DESTINATION may be a structured commit candidate or revision string.
+Interactively, prompt for the source and destination commits.
 If DESTINATION has been rewritten, follow its unique visible successor.
 DESCRIPTION-POLICY may be `combine', `destination', or the exact description
 string to use.  When nil, use `consult-jj-commit-squash-description-style'.
@@ -1483,6 +1497,7 @@ When IGNORE-IMMUTABLE is non-nil, permit rewriting an immutable source."
 
 (defun consult-jj--prompt-squash-description-style
     (source-description destination-description)
+  "Choose how to combine SOURCE-DESCRIPTION and DESTINATION-DESCRIPTION."
   (cond
    ((string-empty-p source-description) 'use-destination-description)
    ((string-empty-p destination-description) 'combined)
@@ -1506,13 +1521,12 @@ When IGNORE-IMMUTABLE is non-nil, permit rewriting an immutable source."
 ;;;###autoload
 (cl-defun consult-jj-split
     (targets &key description source-rev root)
-  "Split modified-file or modified-hunk TARGETS into a new child commit.
-TARGETS must be a homogeneous target set of structured modified files or
-hunks.  The selected changes remain in the original commit and receive
-DESCRIPTION; the remaining changes move into a new child commit.  SOURCE-REV
-defaults to `@'.  ROOT defaults through `consult-jj--root'.  When DESCRIPTION
-is nil, read it from the minibuffer.  `consult-jj-split-immutable-policy'
-controls rewriting an immutable source."
+  "Keep TARGETS in the original commit and move the rest into a new child.
+TARGETS is a list of modified files or a list of modified hunks.
+Interactively, use all working-copy hunks and prompt for DESCRIPTION,
+which is the description of the original commit.
+SOURCE-REV defaults to `@' and ROOT to the current repository.
+See `consult-jj-split-immutable-policy' for immutable sources."
   (interactive
    (let ((root (consult-jj--root)))
      (list (consult-jj-collect-hunks root)
@@ -1562,11 +1576,12 @@ controls rewriting an immutable source."
     ('onto
      (consult-jj-new-onto targets description no-edit root))
     (_
-     (error "consult-jj: invalid new placement `%s'" placement))))
+     (error "Consult-jj: invalid new placement `%s'" placement))))
 
 (defun consult-jj--new-with-placement
     (targets placement description no-edit root)
-  "Create a new commit relative to TARGETS using PLACEMENT under ROOT."
+  "Create a new commit relative to TARGETS using PLACEMENT under ROOT.
+DESCRIPTION is the new commit message; NO-EDIT leaves the working copy in place."
   (when (and targets (not (proper-list-p targets)))
     (user-error "consult-jj: New targets must be a non-empty list"))
   (setq root (or root (consult-jj--root)))
@@ -1601,7 +1616,7 @@ controls rewriting an immutable source."
     ('before
      (consult-jj-commit-duplicate-before source destination root))
     (_
-     (error "consult-jj: invalid duplicate placement `%s'" placement))))
+     (error "Consult-jj: invalid duplicate placement `%s'" placement))))
 
 (defun consult-jj--duplicate-with-placement
     (source destination placement root)
@@ -1648,7 +1663,8 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
 
 (defun consult-jj--continue-rebase
     (source destination root placement selection &optional arrangement)
-  "Resume a rebase with saved state and an explicit SELECTION."
+  "Resume the rebase of SOURCE relative to DESTINATION in ROOT.
+Use PLACEMENT, SELECTION, and ARRANGEMENT from the rebase menu."
   (if placement
       (consult-jj--rebase-at-placement
        placement source destination root selection arrangement)
@@ -1657,6 +1673,8 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
 
 (defun consult-jj--choose-rebase-arrangement
     (source destination root placement arrangement)
+  "Choose ARRANGEMENT for rebasing SOURCE relative to DESTINATION in ROOT.
+Use PLACEMENT to position the result."
   (unless (memq arrangement '(nil stack each))
     (user-error "consult-jj: Invalid rebase arrangement `%s'" arrangement))
   (if arrangement
@@ -1666,7 +1684,8 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
 
 (defun consult-jj--open-rebase-placement
     (source destination root selection &optional arrangement)
-  "Choose placement for rebasing SOURCE relative to DESTINATION."
+  "Choose placement for rebasing SOURCE relative to DESTINATION in ROOT.
+Pass SELECTION and ARRANGEMENT to the chosen rebase action."
   (consult-jj--placement
    #'consult-jj--rebase-at-placement
    (list source destination root selection arrangement)))
@@ -1685,7 +1704,7 @@ Run `consult-jj-commit-modified-hook' after Jujutsu succeeds."
      (consult-jj-rebase-before
       source destination root selection arrangement))
     (_
-     (error "consult-jj: invalid rebase placement `%s'" placement))))
+     (error "Consult-jj: invalid rebase placement `%s'" placement))))
 
 (defun consult-jj--rebase-with-placement
     (source destination placement root selection &optional arrangement)
@@ -1733,6 +1752,7 @@ DESTINATION-PROMPT labels the revision destination selection."
         (list source destination root)))))
 
 (defun consult-jj--multiple-rebase-sources-p (source)
+  "Return non-nil when SOURCE represents multiple rebase targets."
   (and (listp source) (cdr source)))
 
 (defun consult-jj--read-bookmark-set-target (root)
@@ -1742,7 +1762,7 @@ DESTINATION-PROMPT labels the revision destination selection."
                             "Set bookmark at commit: " nil tier)))
 
 (defun consult-jj--local-bookmark-named-p (name bookmarks)
-  "Return non-nil when BOOKMARKS contains a local bookmark named NAME."
+  "Return non-nil if any entry in BOOKMARKS is a local bookmark named NAME."
   (cl-find-if
    (lambda (bookmark)
      (and (null (consult-jj-bookmark-remote bookmark))
@@ -1790,7 +1810,7 @@ the move, or after tracking when the subsequent move fails."
 (defun consult-jj--validate-rebase-selection (selection)
   "Signal an error unless SELECTION is nil, `source', or `revision'."
   (unless (memq selection '(nil source revision))
-    (error "consult-jj: invalid rebase selection `%s'" selection)))
+    (error "Consult-jj: invalid rebase selection `%s'" selection)))
 
 (defun consult-jj--transient-scope ()
   "Return the active Transient scope, or nil outside a transient."
@@ -1798,6 +1818,7 @@ the move, or after tracking when the subsequent move fails."
     (transient-scope)))
 
 (defun consult-jj--confirm-ignore-immutable ()
+  "Ask whether to ignore commit immutability for the operation."
   (y-or-n-p "Commit is immutable, ignore? "))
 
 (defun consult-jj--root ()
@@ -2002,6 +2023,7 @@ For plain file paths use SOURCE-REV."
         (kill-buffer buffer)))))
 
 (defun consult-jj--revision-file-buffer (revision file root buffer)
+  "Show FILE at REVISION in ROOT in the reusable BUFFER."
   (consult-jj--file-content-buffer
    (consult-jj-jj--file-contents root revision file) file root buffer))
 
@@ -2073,7 +2095,9 @@ that preview is unavailable."
                         (widen)
                         (goto-char (point-min))
                         (forward-line (1- line))
-                        (buffer-substring (pos-bol) (pos-eol)))))
+                        (let ((inhibit-field-text-motion t))
+                          (buffer-substring (line-beginning-position)
+                                            (line-end-position))))))
                 (propertize "preview unavailable" 'face 'shadow)))
              (suffix
               (if (string-empty-p context)
@@ -2091,7 +2115,8 @@ that preview is unavailable."
                          (widen)
                          (goto-char (point-min))
                          (forward-line (1- line))
-                         (pos-bol))))))
+                         (let ((inhibit-field-text-motion t))
+                           (line-beginning-position)))))))
               (consult--location-candidate
                display (cons buf pos) line line 'consult-jj-hunk hunk))
           (add-text-properties 0 1 (list 'consult-jj-hunk hunk) display)

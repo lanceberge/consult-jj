@@ -8,7 +8,7 @@
   (skip-unless (require 'consult-jj-embark nil t))
   (should (eq (lookup-key consult-jj-bookmark-map (kbd "b")) #'consult-jj-bookmark-set))
   (should (eq (lookup-key consult-jj-bookmark-map (kbd "k")) #'consult-jj-bookmark-delete))
-  (should (eq (lookup-key consult-jj-commit-map (kbd "b s")) #'consult-jj-bookmark-set))
+  (should (eq (lookup-key consult-jj-commit-map (kbd "b b")) #'consult-jj-bookmark-set))
   (should (eq (lookup-key consult-jj-commit-map (kbd "b k")) #'consult-jj-bookmark-delete)))
 
 (ert-deftest consult-jj-bookmark-delete-interactive-reads-bookmarks-once ()
@@ -45,7 +45,9 @@
                (lambda (_root &rest args) (push args calls))))
       (consult-jj-bookmark-delete commit)
       (should (equal calls '(("bookmark" "forget" "exact:\"local\""))))
-      (should-error (consult-jj-bookmark-delete (consult-jj-commit-create)) :type 'user-error))))
+      (let ((consult-jj-bookmark-function #'ignore))
+        (should-error (consult-jj-bookmark-delete (consult-jj-commit-create))
+                      :type 'user-error)))))
 
 (ert-deftest consult-jj-bookmark-delete-local-and-remote-scopes ()
   (skip-unless (and (executable-find consult-jj-jj-executable) (executable-find "git")))

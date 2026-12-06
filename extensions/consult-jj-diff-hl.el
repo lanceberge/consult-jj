@@ -22,7 +22,8 @@
 
 ;;;###autoload
 (define-minor-mode consult-jj-diff-hl-mode
-  "Toggle global Diff-HL integration for consult-jj mutations."
+  "Refresh Diff-HL in unmodified file buffers after consult-jj changes.
+For VC-JJ, the default comparison starts at the first parent of `@'."
   :global t
   :group 'consult-jj
   (if consult-jj-diff-hl-mode

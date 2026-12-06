@@ -2,7 +2,6 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
 
 ;;; Commentary:
 
@@ -165,9 +164,9 @@ Completion at point within an operand uses the ordinary completion styles."
 
 ;;;###autoload
 (defun consult-jj-revset ()
-  "Browse a live Jujutsu revset and visit the selected commit.
-See `consult-jj-log-visit-function', `consult-jj-log-preview-style',
-and `consult-jj-revset-minibuffer-mode-hook'."
+  "Type a Jujutsu revset and select a matching commit to visit.
+The candidates update as you type.  Preview and visit behavior follow
+`consult-jj-log-preview-style' and `consult-jj-log-visit-function'."
   (interactive)
   (let ((default-directory (consult-jj--root)))
     (when-let* ((commit (consult-jj-read-revset-commit default-directory)))

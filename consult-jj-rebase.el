@@ -1,5 +1,9 @@
 ;;; consult-jj-rebase.el --- Multi-commit rebase execution -*- lexical-binding: t; -*-
 
+;;; Commentary:
+
+;; Plan and execute ordered rebases for several selected commits.
+
 ;;; Code:
 
 (require 'cl-lib)
@@ -14,6 +18,9 @@
 
 (defun consult-jj--perform-multiple-rebase
     (sources destination placement root arrangement)
+  "Rebase SOURCES relative to DESTINATION in ROOT.
+Use PLACEMENT to position the results and ARRANGEMENT to stack them or
+move each source individually."
   (let* ((plan (consult-jj--prepare-rebase-plan
                 sources destination placement root arrangement))
          (consult-jj--commit-modified-root
@@ -25,6 +32,8 @@
 
 (defun consult-jj--prepare-rebase-plan
     (sources destination placement root arrangement)
+  "Prepare a plan for rebasing SOURCES relative to DESTINATION in ROOT.
+Use PLACEMENT and ARRANGEMENT to determine where the sources go."
   (unless (memq arrangement '(stack each))
     (user-error "consult-jj: Invalid rebase arrangement `%s'" arrangement))
   (unless (cl-every #'consult-jj-commit-p sources)
@@ -51,6 +60,7 @@
        :placement placement :arrangement arrangement :root root))))
 
 (defun consult-jj--execute-rebase-plan (plan)
+  "Execute rebase PLAN and return a result with progress and any failure."
   (let ((root (consult-jj--rebase-plan-root plan))
         (placement (consult-jj--rebase-plan-placement plan))
         (identities (consult-jj--rebase-plan-identities plan))
@@ -85,9 +95,11 @@
     result))
 
 (defun consult-jj--live-rebase-identity (identity root)
+  "Resolve the current commit ID for saved IDENTITY in ROOT."
   (consult-jj-jj--rewritten-commit-id (car identity) (cdr identity) root))
 
 (defun consult-jj--notify-rebase-result (result operation-before root)
+  "Notify listeners in ROOT of rebase RESULT relative to OPERATION-BEFORE."
   (let ((inhibit-quit t))
     (condition-case err
         (let ((operation-after (consult-jj--rebase-operation-id root)))
@@ -105,6 +117,7 @@
          (setf (consult-jj--rebase-result-hook-error result) err))))))
 
 (defun consult-jj--report-rebase-result (result)
+  "Report the successes and any failure recorded in rebase RESULT."
   (let ((failure (consult-jj--rebase-result-failure result))
         (operation-error (consult-jj--rebase-result-operation-error result))
         (hook-error (consult-jj--rebase-result-hook-error result)))
@@ -124,12 +137,14 @@
       (signal (car hook-error) (cdr hook-error))))))
 
 (defun consult-jj--rebase-operation-id (root)
+  "Return the current Jujutsu operation ID in ROOT."
   (string-trim
    (consult-jj-jj--run
     root "--at-operation" "@" "op" "log" "--no-graph"
     "--limit" "1" "--template" "self.id()")))
 
 (defun consult-jj--order-rebase-sources (sources root)
+  "Order SOURCES in ROOT by ancestry, breaking ties by commit time."
   (let ((timestamps (make-hash-table :test 'eq))
         (ancestors (consult-jj--rebase-selected-ancestors sources root))
         (remaining (copy-sequence sources))
@@ -169,6 +184,7 @@
     (nreverse ordered)))
 
 (defun consult-jj--rebase-source-time (source root)
+  "Read SOURCE's commit time from its metadata or from Jujutsu in ROOT."
   (let ((timestamp (consult-jj-commit-timestamp source)))
     (unless (and (stringp timestamp) (not (string-empty-p timestamp)))
       (setq timestamp
@@ -184,6 +200,7 @@
                    timestamp)))))
 
 (defun consult-jj--rebase-selected-ancestors (sources root)
+  "Collect the ancestry relationships among selected SOURCES in ROOT."
   (let* ((selected
           (mapconcat (lambda (source)
                        (format "commit_id(%s)" (consult-jj--commit-id source)))
