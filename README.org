@@ -2,6 +2,24 @@
 
 Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]]
 
+* High-Level Overview
+
+What =consult-jj= intends is to make all jj workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through =embark-act= and =embark-act-all=. (open a minibuffer described below, hit =hit embark-act=, then hit =C-h= to see what commands are available).
+
+Embark integration is provided as an optional extension but is highly recommended.
+
+- the commit history, or log :: =consult-jj-log=
+- modified files :: =consult-jj-modified-files=
+- modified hunks :: =consult-jj-modified-hunks=
+- op log :: =consult-jj-op-log=
+- tags :: =consult-jj-tag=
+- workspaces :: =consult-jj-workspace=
+- revisions :: =consult-jj-revision=. Revisions are the aggregation of tags, bookmarks, and commits, which you can use consult's narrowing feature to narrow to using =t=, =b=, or =c= respectively then hitting =SPC=.
+- git remotes :: =consult-jj-git-remote=
+- conflicts :: =consult-jj-conflicted-hunks= and =consult-jj-conflicted-files=
+
+Consult is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
+
 * Context
 
 Jujutsu is a version control system designed using Git as a backend. Jujutsu, or jj, has a number of advantages over git:
@@ -18,24 +36,7 @@ Jujutsu is a version control system designed using Git as a backend. Jujutsu, or
 
 If you're not currently a jj user and any of those advantages sound compelling to you, then RTFM as well as [[https://steveklabnik.github.io/jujutsu-tutorial/][this tutorial]]. I would recommend starting with the CLI before using this package.
 
-* High-Level Overview
-
-What =consult-jj= intends is to make all jj workflows minibuffer-centric with actionable embark commands. The minibuffer menus are the starting point for most consult-jj operations and are based around a few context with their respective commands:
-
-Embark commands are provided as an optional extension but you won't get a lot of use out of =consult-jj= unless you are using the Embark extension.
-
-- the commit history, or log :: =consult-jj-log=
-- modified files :: =consult-jj-modified-files=
-- modified hunks :: =consult-jj-modified-hunks=
-- op log :: =consult-jj-op-log=
-- tags :: =consult-jj-tag=
-- workspaces :: =consult-jj-workspace=
-- revisions :: =consult-jj-revision=. Revisions are the aggregation of tags, bookmarks, and commits, which you can use consult's narrowing feature to narrow to using =t=, =b=, or =c= respectively then hitting =SPC=.
-- git remotes :: =consult-jj-git-remote=
-
-Consult is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
-
-* Motivation
+** Motivation
 
 Consult and Embark have been slowly replacing every workflow of mine in Emacs, with version control management
 being the one workflow that has yet to be replaced. I used Magit for many years, but now that I've started using jujutsu instead, I haven't found a great replacement. Furthermore, Magit does an incredible job at helping you
@@ -46,14 +47,18 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 * Config
 
 #+BEGIN_SRC emacs-lisp
+;; Enable opening a minibuffer within a minibuffer. An example where you may want this is
+;; running consult-jj-log then doing `embark-act' f to view modified files in a nested minibuffer
 (setq enable-recursive-minibuffers t)
 
 (use-package consult-jj
+  ;; If using vc
+  :vc (:url "https://github.com/lanceberge/consult-jj" :rev :newest)
   ;; If using elpaca
-  :ensure (:host github :repo "lanceberge/consult-jj" :files "extensions/*.el")
-  ;; If using vc (TODO validate that this works)
-  :vc (:url "https://github.com/lanceberge/consult-jj"
-       :lisp-dir "extensions"))
+  ;; :ensure (:host github :repo "lanceberge/consult-jj" :files (:defaults "extensions/*.el"))
+  ;; :config (add-to-list 'load-path (expand-file-name "extensions" (file-name-directory (locate-library "consult-jj"))))
+  ;; Or with straight.el
+  ;; :straight (:host github :repo "lanceberge/consult-jj" :branch "master" :files (:defaults "extensions/*.el"))
   :bind
   ("C-c j/" . #'consult-jj-undo)
   ("C-c j_" . #'consult-jj-redo)
@@ -79,14 +84,14 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ("C-c jrf" . #'consult-jj-show-file-in-revision)
 
   ;; core minibuffer menus. Run embark-act then C-h in them to discover embark actions
-  ("C-c jl" . #'consult-jj-log
+  ("C-c jl" . #'consult-jj-log)
   ("C-c jf" . #'consult-jj-modified-files)
   ("C-c jh" . #'consult-jj-modified-hunks)
   ("C-c jt" . #'consult-jj-tag)
   ("C-c jo" . #'consult-jj-op-log)
   ("C-c jrl" . #'consult-jj-revision)
   ("C-c jrr" . #'consult-jj-revset)
-  ("C-c jbl" . #'consult-jj-boomkark)
+  ("C-c jbl" . #'consult-jj-bookmark)
   ("C-c jgr" . #'consult-jj-git-remote)
 
   ("C-c jch" . #'consult-jj-conflicted-hunks)
@@ -108,11 +113,18 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 
   ;; two-line mode displays the consult-jj-log menu with each item occupying two lines instead of one.
   ;; This enables the log graph glyphs to be displayed the same as `jj log' does by default -- using two lines.
-  (consult-jj-two-line-mode)
+  (consult-jj-commit-two-line-mode 1)
 
   ;; enable bookmark name completion in `consult-jj-revset'
   (require 'consult-jj-capfs)
   (consult-jj-capfs-mode 1))
+
+(use-package embark
+  :custom
+  ;; Don't kill minibuffers after running consult-jj's embark actions.
+  ;; This variable can be customized w/ an alist of which actions you want to quit the
+  ;; minibuffer but this config option is recommended as a reasonable default.
+  (embark-quit-after-action nil))
 #+END_SRC
 
 * Usage
@@ -129,7 +141,7 @@ Alternatively, because the current working copy is already a commit, you may jus
 If you want to squash a set of changes in your current working copy into a commit -- you could do this in two ways:
 1. call either =consult-jj-modified-hunks= or =consult-jj-modified-files=, select the hunks you want using =embark-select=,
    calling =embark-act-all=, then hit =S= to squash and pick a commit
-2. call =consult-jj-log=, pick a commit, act on it, and hit S to squash all changes in your working copy into that commit
+2. call =consult-jj-log=, pick a commit, act on it, and hit S to squash all changes in your working copy into that commit. You can also squash multiple commits into one destination by selecting multiple then =embark-act-all= =S=.
 
 If you want to squash changes from a previous commit (e.g. not the working copy), you may:
 - run =consult-jj-log=
@@ -216,7 +228,7 @@ The simplest way to push a commit is to call =consult-jj-modified-files=, scroll
 
 Run =consult-jj-boomkark= then hit enter on the bookmark you want to create a new commit on.
 
-** Viewing the Evolution of a Commit (like git-timemachine)
+** Viewing the Evolution of a File (like git-timemachine)
 
 Run =consult-jj-timemachine= which opens a minibuffer showing all commits which modified a file and previews the file contents in each commit.
 
@@ -232,7 +244,12 @@ Run =consult-jj-op-log=. Embark actions include
 | R          | =consult-jj-op-restore= |
 | r          | =consult-jj-op-revert=  |
 
-** TODO document Interacting With Workspaces
+** Interacting With Workspaces
+
+Run =consult-jj-workspace-list= to see available workspaces.
+
+Run =consult-jj-workspace-add= to add a new one.
+
 ** Cloning a Git Repository
 
 Run =M-x consult-jj-git-clone= to clone a Git repository with =jj git clone=. If the clipboard contains a recognized Git URL, the command offers to use it; otherwise, enter the URL when prompted. Then choose an existing parent directory for the new repository. The directory prompt starts at =consult-jj-git-clone-dir=, which defaults to =~/=.
@@ -283,6 +300,17 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 
 - Line-based hunk operations are not yet supported. The workflow I have in mind for this would be to =embark-export=
   to a magit-style of interactive diff editor, select the hunks you want, then squash/restore/split
+
+* Other optional extensions
+
+Diff-hl integration is provided via this config:
+
+#+BEGIN_SRC emacs-lisp
+(require 'consult-jj-diff-hl)
+(consult-jj-diff-hl-mode 1)
+#+END_SRC
+
+This signals to diff-hl to update your diff-hl gutter when =consult-jj= operations modify your working copy.
 
 * Notes
 
