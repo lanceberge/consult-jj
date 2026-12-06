@@ -176,7 +176,7 @@
              (consult-jj-jj--run
               root "log" "--no-graph" "--revision"
               (format "commit_id(%s)" (consult-jj--commit-id source))
-              "--template" "author.timestamp().format(\"%+\")"))))
+              "--template" (consult-jj-jj--author-timestamp-template "self")))))
     (condition-case nil
         (date-to-time timestamp)
       (error
