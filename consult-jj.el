@@ -140,6 +140,7 @@ integration extensions can use it to clear package-specific selection state."
   "Repository root for the current commit-modification notification.")
 
 (require 'consult-jj-core)
+(require 'consult-jj-diff-display)
 (require 'consult-jj-bookmark)
 (require 'consult-jj-commit)
 (require 'consult-jj-hunk)
@@ -154,6 +155,7 @@ integration extensions can use it to clear package-specific selection state."
 (require 'consult-jj-tag)
 (require 'consult-jj-revision)
 (require 'consult-jj-op-log)
+(require 'consult-jj-evolog)
 (require 'consult-jj-workspace)
 
 ;;;###autoload
@@ -1871,19 +1873,6 @@ The result is either `file' or `hunk'."
  #'consult-jj--collect-session-bookmarks
  #'consult-jj--present-session-bookmarks)
 
-(defun consult-jj--bookmark-candidate (bookmark index)
-  "Build a completion candidate for BOOKMARK disambiguated by INDEX."
-  (let ((candidate
-         (consult--tofu-append (consult-jj-bookmark-revision bookmark) index)))
-    (add-text-properties 0 1 (list 'consult-jj-bookmark bookmark) candidate)
-    candidate))
-
-(defun consult-jj--bookmark-candidates (bookmarks)
-  "Build completion candidates for structured BOOKMARKS in source order."
-  (cl-loop for bookmark in bookmarks
-           for index from 0
-           collect (consult-jj--bookmark-candidate bookmark index)))
-
 (defun consult-jj--lookup-bookmark (selected candidates &rest _)
   "Return the bookmark object for SELECTED from CANDIDATES."
   (when-let* ((candidate (car (member selected candidates))))
@@ -1935,30 +1924,6 @@ ROOT and SOURCE-REV identify the source used by content previews."
     ('none nil)
     (style
      (user-error "consult-jj: Invalid modified-hunk preview style `%s'" style))))
-
-(defun consult-jj--diff-preview-state (render buffer-name)
-  "Return a transient diff preview state using RENDER and BUFFER-NAME.
-RENDER receives the typed candidate and returns Git-format diff text."
-  (let ((preview (consult--buffer-preview))
-        buffer)
-    (lambda (action candidate)
-      (when (and (eq action 'preview) candidate)
-        (unless (buffer-live-p buffer)
-          (setq buffer (generate-new-buffer buffer-name)))
-        (consult-jj--render-diff (funcall render candidate) buffer))
-      (funcall preview action
-               (and (eq action 'preview) candidate buffer))
-      (when (and (memq action '(exit return)) (buffer-live-p buffer))
-        (kill-buffer buffer)))))
-
-(defun consult-jj--display-diff (diff buffer-name root)
-  "Display DIFF persistently in BUFFER-NAME with directory ROOT."
-  (let ((buffer (get-buffer-create buffer-name)))
-    (with-current-buffer buffer
-      (setq default-directory root))
-    (consult-jj--render-diff diff buffer)
-    (display-buffer buffer)
-    buffer))
 
 (defun consult-jj--read-file-at-revision (revision root)
   "Read one file from REVISION's tree under ROOT."
@@ -2036,16 +2001,6 @@ For plain file paths use SOURCE-REV."
         (completing-read "Modified file at revision: " files nil t)
       (message "No modified files found at revision `%s'." revision)
       nil)))
-
-(defun consult-jj--render-diff (diff buffer)
-  "Render DIFF in BUFFER and return BUFFER."
-  (with-current-buffer buffer
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert diff))
-    (diff-mode)
-    (goto-char (point-min)))
-  buffer)
 
 (defun consult-jj--group-hunks-by-file (hunks root)
   "Group HUNKS by absolute preview path under ROOT, preserving order."

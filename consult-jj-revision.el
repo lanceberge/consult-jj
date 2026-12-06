@@ -18,7 +18,6 @@
 (require 'consult-jj-tag)
 
 (declare-function consult-jj-new-onto "consult-jj")
-(declare-function consult-jj--bookmark-candidates "consult-jj")
 
 (defvar consult-jj-revision-source-bookmark
   '(:name "Bookmark"

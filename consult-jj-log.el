@@ -13,7 +13,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'project)
-(require 'diff-mode)
+(require 'consult-jj-diff-display)
 (require 'consult)
 (require 'consult-jj-commit)
 (require 'consult-jj-jj)
@@ -481,50 +481,17 @@ repository in `default-directory'."
     (style
      (user-error "consult-jj: Invalid file-history preview style `%s'" style))))
 
-(defun consult-jj-log--diff-preview-state (&optional diff-function)
-  "Return a transient preview state rendering each candidate's diff.
-DIFF-FUNCTION overrides the ordinary commit diff used by log and tag readers."
-  (let ((preview (consult--buffer-preview))
-        (diff-function (or diff-function
-                           (lambda (commit)
-                             (consult-jj-log--commit-diff
-                              (consult-jj--commit-id commit)
-                              default-directory))))
-        buffer)
-    (lambda (action candidate)
-      (when (and (eq action 'preview) candidate)
-        (unless (buffer-live-p buffer)
-          (setq buffer
-                (generate-new-buffer consult-jj--log-preview-buffer-name)))
-        (consult-jj-log--render-diff
-         (funcall diff-function candidate)
-         buffer))
-      (funcall preview action
-               (and (eq action 'preview) candidate buffer))
-      (when (and (memq action '(exit return)) (buffer-live-p buffer))
-        (kill-buffer buffer)))))
+(defun consult-jj-log--diff-preview-state ()
+  "Return the commit patch preview used by log and tag readers."
+  (let ((root default-directory))
+    (consult-jj--diff-preview-state
+     (lambda (commit) (consult-jj-log--commit-diff (consult-jj--commit-id commit) root))
+     consult-jj--log-preview-buffer-name)))
 
 (defun consult-jj-log--display-commit (commit-id)
   "Render COMMIT-ID into the persistent log display buffer."
-  (let ((root default-directory)
-        (buffer (get-buffer-create consult-jj-log-buffer-name)))
-    (with-current-buffer buffer
-      (setq default-directory root))
-    (consult-jj-log--render-diff
-     (consult-jj-log--commit-diff commit-id root)
-     buffer)
-    (display-buffer buffer)
-    buffer))
-
-(defun consult-jj-log--render-diff (diff buffer)
-  "Render DIFF in BUFFER and return BUFFER."
-  (with-current-buffer buffer
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert diff))
-    (diff-mode)
-    (goto-char (point-min)))
-  buffer)
+  (consult-jj--display-diff (consult-jj-log--commit-diff commit-id default-directory)
+                            consult-jj-log-buffer-name default-directory))
 
 (defun consult-jj-log--commit-diff (commit-id root)
   "Return the Git-format diff presentation of COMMIT-ID under ROOT."

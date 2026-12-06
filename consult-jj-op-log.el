@@ -15,6 +15,7 @@
 (require 'subr-x)
 (require 'consult)
 (require 'consult-jj-jj)
+(require 'consult-jj-diff-display)
 (require 'consult-jj-session)
 
 (defvar consult-jj-commit-modified-hook nil
@@ -74,10 +75,12 @@ returns a list of `consult-jj-operation' objects."
   :type 'string
   :group 'consult-jj)
 
-(defcustom consult-jj-op-log-preview-style 'show
+(defcustom consult-jj-op-log-preview-style 'diff
   "Preview style used by `consult-jj-read-operation'.
-The `show' style previews `jj op show' output.  Nil disables preview."
-  :type '(choice (const :tag "Show operation" show)
+The `diff' style includes file patches, `show' shows the operation
+summary, and nil disables preview."
+  :type '(choice (const :tag "Operation and patch" diff)
+                 (const :tag "Show operation summary" show)
                  (const :tag "No preview" nil))
   :group 'consult-jj)
 
@@ -117,9 +120,6 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
    "\",\\\"root\\\":\", json(root), \"}\\n\")")
   "Template used to serialize `jj op log' entries as JSON lines.")
 
-(defconst consult-jj-op-log--preview-buffer-name "*consult-jj-op-log-preview*"
-  "Base name of the temporary operation preview buffer.")
-
 (defvar consult-jj-op-log--last-count nil
   "Most recent count tier used by an operation-log session.")
 
@@ -136,8 +136,11 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
   :lighter nil
   :keymap consult-jj-op-log-minibuffer-mode-map)
 
-(define-derived-mode consult-jj-op-mode special-mode "Consult-JJ-Operation"
-  "Major mode for read-only Jujutsu operation output.")
+(define-derived-mode consult-jj-op-mode diff-mode "Consult-JJ-Operation"
+  "Major mode for read-only Jujutsu operation output."
+  (setq buffer-read-only t))
+
+(define-key consult-jj-op-mode-map (kbd "q") #'quit-window)
 
 ;;;###autoload
 (defun consult-jj-undo (&optional prefix)
@@ -260,10 +263,9 @@ Interactively, prompt for an operation when OPERATION is omitted."
                         root (car consult-jj-op-log-counts)))))
          (id (consult-jj-op-log--operation-id operation)))
     (when id
-      (consult-jj-op-log--display
-       (consult-jj-op-log--inspect id root)
-       (get-buffer-create consult-jj-op-show-buffer-name)
-       root))))
+      (consult-jj--display-diff
+       (consult-jj-op-log--inspect id root 'diff)
+       consult-jj-op-show-buffer-name root #'consult-jj-op-mode))))
 
 ;;;###autoload
 (defun consult-jj-op-diff (&optional from to)
@@ -286,13 +288,12 @@ ID.  Interactively, prompt for either missing operation."
                      (consult-jj-read-operation
                       (consult-jj-op-log--exclude-operation operations from)
                       "To operation: "))))
-      (consult-jj-op-log--display
+      (consult-jj--display-diff
        (consult-jj-jj--run
-        root "op" "diff"
+        root "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--git"
         "--from" (consult-jj-op-log--operation-id from)
         "--to" (consult-jj-op-log--operation-id to))
-       (get-buffer-create consult-jj-op-diff-buffer-name)
-       root))))
+       consult-jj-op-diff-buffer-name root #'consult-jj-op-mode))))
 
 ;;;###autoload
 (defun consult-jj-op-revert (&optional operation confirmed)
@@ -478,48 +479,23 @@ COUNT is the active tier retained by that live session."
        (equal (consult-jj-op-log--operation-id operation) excluded-id))
      operations)))
 
-(defun consult-jj-op-log--display (output buffer root)
-  "Render operation OUTPUT in BUFFER under ROOT and display it."
-  (consult-jj-op-log--render output buffer root)
-  (display-buffer buffer)
-  buffer)
-
-(defun consult-jj-op-log--inspect (operation-id root)
-  "Return read-only inspection output for OPERATION-ID under ROOT."
-  (consult-jj-jj--run
-   root "op" "show" "--at-op=@" "--ignore-working-copy" operation-id))
-
-(defun consult-jj-op-log--render (output buffer root)
-  "Render operation OUTPUT in BUFFER under ROOT."
-  (with-current-buffer buffer
-    (let ((inhibit-read-only t))
-      (erase-buffer)
-      (insert output))
-    (setq default-directory root)
-    (consult-jj-op-mode)
-    (goto-char (point-min)))
-  buffer)
+(defun consult-jj-op-log--inspect (operation-id root style)
+  "Return OPERATION-ID's summary or patch according to STYLE under ROOT."
+  (apply #'consult-jj-jj--run
+         root "op" "show" "--at-op=@" "--ignore-working-copy" operation-id
+         (when (eq style 'diff)
+           '("--no-graph" "--patch" "--git" "-T" "description ++ \"\\n\""))))
 
 (defun consult-jj-op-log--preview-state ()
   "Return the preview state selected by `consult-jj-op-log-preview-style'."
   (pcase consult-jj-op-log-preview-style
-    ('show
-     (let ((preview (consult--buffer-preview))
-           (root default-directory)
-           buffer)
-       (lambda (action operation)
-         (when (and (eq action 'preview) operation)
-           (unless (buffer-live-p buffer)
-             (setq buffer
-                   (generate-new-buffer consult-jj-op-log--preview-buffer-name)))
-           (consult-jj-op-log--render
-            (consult-jj-op-log--inspect
-             (consult-jj-op-log--operation-id operation) root)
-            buffer root))
-         (funcall preview action
-                  (and (eq action 'preview) operation buffer))
-         (when (and (memq action '(exit return)) (buffer-live-p buffer))
-           (kill-buffer buffer)))))
+    ((or 'diff 'show)
+     (let ((root default-directory)
+           (style consult-jj-op-log-preview-style))
+       (consult-jj--diff-preview-state
+        (lambda (operation)
+          (consult-jj-op-log--inspect (consult-jj-operation-id operation) root style))
+        "*consult-jj-op-log-preview*" #'consult-jj-op-mode)))
     ('nil nil)
     (style
      (user-error "consult-jj: Invalid operation-log preview style `%s'" style))))
@@ -577,7 +553,7 @@ COUNT is the active tier retained by that live session."
     (add-text-properties
      0 1
      (list 'consult-jj-operation operation
-           'consult-jj-op-log-index index
+           'consult-jj-history-index index
            'consult-jj-op-log-kind
            (if (consult-jj-operation-snapshot-p operation) ?s ?o))
      candidate)

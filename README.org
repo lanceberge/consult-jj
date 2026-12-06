@@ -247,13 +247,22 @@ You can also run =consult-jj-restore-file-from-revision= directly and choose a r
 
 ** Interacting With the Op Log
 
-Run =consult-jj-op-log=. Embark actions include
+Run =consult-jj-op-log= to preview each operation's description and diff.
+Set =consult-jj-op-log-preview-style= to =show= for the summary or nil to disable previews.
 
 | Keybinding | Command               |
 |------------+-----------------------|
 | RET        | =consult-jj-op-show=    |
+| d          | =consult-jj-op-diff=    |
 | R          | =consult-jj-op-restore= |
 | r          | =consult-jj-op-revert=  |
+
+Run =M-x consult-jj-op-diff= to choose the source and destination operations
+
+** Browsing the evolution of a commit
+
+Run =M-x consult-jj-evolog= for =@=, or use a prefix argument to choose a
+revision. From a commit, bookmark, or tag, use =embark-act= and =E=.
 
 ** Interacting With Workspaces
 

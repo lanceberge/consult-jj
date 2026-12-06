@@ -60,6 +60,7 @@
 (defvar consult-jj-commit-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "f") #'consult-jj-modified-files-in-commit)
+    (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "h") #'consult-jj-modified-hunks-in-commit)
     (define-key map (kbd "r") #'consult-jj-rebase)
@@ -106,6 +107,7 @@
 
 (defvar consult-jj-bookmark-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
@@ -121,6 +123,7 @@
 
 (defvar consult-jj-tag-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "d") #'consult-jj-diff)
@@ -159,6 +162,14 @@
     (define-key map (kbd "r") #'consult-jj-diff-revert)
     map)
   "Embark action map for directional Diff hunk candidates.")
+
+(defvar consult-jj-evolution-entry-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'consult-jj-evolog-show)
+    (define-key map (kbd "o") #'consult-jj-evolog-show-operation)
+    (define-key map (kbd "d") #'consult-jj-evolog-interdiff)
+    map)
+  "Embark actions on a historical version of a change.")
 
 (defvar consult-jj-operation-map
   (let ((map (make-sparse-keymap)))
@@ -229,6 +240,7 @@
     (consult-jj-git-remote consult-jj-git-remote-map embark-general-map)
     (consult-jj-diff-file consult-jj-diff-file-map embark-general-map)
     (consult-jj-diff-hunk consult-jj-diff-hunk-map embark-general-map)
+    (consult-jj-evolution-entry consult-jj-evolution-entry-map embark-general-map)
     (consult-jj-operation consult-jj-operation-map embark-general-map)
     (consult-jj-workspace consult-jj-workspace-map embark-general-map))
   "Embark target map entries supplied by consult-jj.")
@@ -246,6 +258,7 @@
     consult-jj-restore
     consult-jj-restore-file-from-revision
     consult-jj-view-file-in-revision
+    consult-jj-evolog
     consult-jj-diff
     consult-jj-diff-show
     consult-jj-diff-hunks
@@ -271,6 +284,7 @@
     consult-jj-new
     consult-jj-merge
     consult-jj-op-diff
+    consult-jj-evolog-interdiff
     consult-jj-workspace-forget
     consult-jj-workspace-update-stale)
   "Actions needing list dispatch in addition to the per-commit actions.")
@@ -285,6 +299,7 @@
     (consult-jj-git-remote . consult-jj-git-remote-select)
     (consult-jj-diff-file . consult-jj-diff-show)
     (consult-jj-diff-hunk . consult-jj-diff-show)
+    (consult-jj-evolution-entry . consult-jj-evolog-show)
     (consult-jj-operation . consult-jj-op-show)
     (consult-jj-workspace . consult-jj-workspace-select))
   "Default actions supplied for consult-jj target categories.")
@@ -300,6 +315,7 @@
     (consult-jj-squash . consult-jj-embark--change-targets)
     (consult-jj-restore . consult-jj-embark--change-targets)
     (consult-jj-restore-file-from-revision . consult-jj-embark--revision-files)
+    (consult-jj-evolog . consult-jj-embark--evolog-target)
     (consult-jj-view-file-in-revision . consult-jj-embark--view-file)
     (consult-jj-diff . consult-jj-embark--diff-revisions)
     (consult-jj-diff-show . consult-jj-embark--diff-targets)
@@ -335,10 +351,13 @@
     (consult-jj-git-remote-remove . consult-jj-embark--remote-targets)
     (consult-jj-edit . consult-jj-embark--revision-target)
     (consult-jj-commit-squash . consult-jj-embark--commit-targets)
-    (consult-jj-op-diff . consult-jj-embark--operation-diff-targets)
-    (consult-jj-op-revert . consult-jj-embark--operation-target)
-    (consult-jj-op-restore . consult-jj-embark--operation-target)
-    (consult-jj-op-show . consult-jj-embark--operation-target)
+    (consult-jj-evolog-show . consult-jj-embark--history-target)
+    (consult-jj-evolog-show-operation . consult-jj-embark--history-target)
+    (consult-jj-evolog-interdiff . consult-jj-embark--evolution-diff-targets)
+    (consult-jj-op-diff . consult-jj-embark--history-diff-targets)
+    (consult-jj-op-revert . consult-jj-embark--history-target)
+    (consult-jj-op-restore . consult-jj-embark--history-target)
+    (consult-jj-op-show . consult-jj-embark--history-target)
     (consult-jj-workspace-select . consult-jj-embark--workspace-target)
     (consult-jj-workspace-forget . consult-jj-embark--workspace-targets)
     (consult-jj-workspace-update-stale
@@ -694,6 +713,21 @@ repository root crosses the Embark seam."
                       (lambda (_targets)
                         (funcall action (car context) files (cdr context)))))))
 
+(defun consult-jj-embark--carried-revision (candidate)
+  "Return the structured revision carried by CANDIDATE."
+  (or (get-text-property 0 'consult-jj-bookmark candidate)
+      (get-text-property 0 'consult-jj-tag candidate)
+      (consult-jj-embark--carried-commit candidate)
+      (user-error "consult-jj: Embark target does not carry a revision")))
+
+(cl-defun consult-jj-embark--evolog-target
+    (&rest args &key run action target &allow-other-keys)
+  "Open one revision's evolution.  Batch actions have no individual TARGET."
+  (unless target (user-error "Open evolution with embark-act on one revision"))
+  (let ((revision (consult-jj-embark--carried-revision target))
+        (enable-recursive-minibuffers t))
+    (apply run (plist-put args :action (lambda (_) (funcall action revision))))))
+
 (cl-defun consult-jj-embark--revision-targets
     (&rest args &key run candidates target &allow-other-keys)
   "Run an Embark action with structured revision targets in source order."
@@ -701,26 +735,15 @@ repository root crosses the Embark seam."
          (plist-put
           (copy-sequence args)
           :candidates
-          (mapcar
-           (lambda (candidate)
-             (or (get-text-property 0 'consult-jj-bookmark candidate)
-                 (get-text-property 0 'consult-jj-tag candidate)
-                 (consult-jj-embark--carried-commit candidate)
-                 (user-error
-                  "consult-jj: Embark target does not carry a revision")))
-           (or candidates (list target))))))
+          (mapcar #'consult-jj-embark--carried-revision
+                  (or candidates (list target))))))
 
 (cl-defun consult-jj-embark--diff-revisions
     (&rest args &key run action candidates target &allow-other-keys)
   "Pass one or two ordered revision candidates to Diff as FROM and TO."
   (let ((revisions
-         (mapcar
-          (lambda (candidate)
-            (or (get-text-property 0 'consult-jj-bookmark candidate)
-                (get-text-property 0 'consult-jj-tag candidate)
-                (consult-jj-embark--carried-commit candidate)
-                (user-error "consult-jj: Diff target is not a revision")))
-          (or candidates (list target)))))
+         (mapcar #'consult-jj-embark--carried-revision
+                 (or candidates (list target)))))
     (when (> (length revisions) 2)
       (user-error "consult-jj: Diff accepts at most two revisions"))
     (apply run
@@ -761,16 +784,11 @@ repository root crosses the Embark seam."
                     (consult-jj-diff--root (nth 2 context)))
                 (funcall action selected)))))))
 
-(cl-defun consult-jj-embark--operation-target
-    (&rest args &key run target &allow-other-keys)
-  "Run an Embark action with the operation object carried by TARGET."
-  (apply run
-         (plist-put
-          (copy-sequence args)
-          :target
-          (or (get-text-property 0 'consult-jj-operation target)
-              (user-error
-               "consult-jj: Embark target does not carry an operation")))))
+(cl-defun consult-jj-embark--history-target
+    (&rest args &key run type target &allow-other-keys)
+  "Pass the structured operation or evolution entry carried by TARGET."
+  (apply run (plist-put args :target (or (get-text-property 0 type target)
+                                        (user-error "Missing %s target" type)))))
 
 (cl-defun consult-jj-embark--workspace-target
     (&rest args &key run target &allow-other-keys)
@@ -817,33 +835,28 @@ Pass the adapted target set through ARGS to RUN."
             (lambda (targets)
               (mapc action targets))))))
 
-(cl-defun consult-jj-embark--operation-diff-targets
-    (&rest args &key run action candidates target &allow-other-keys)
-  "Run operation diff with annotated targets ordered from lower to upper.
-RUN receives ARGS with ACTION adapted to pass the structured operations as
-separate positional arguments."
-  (let* ((candidates (or candidates (list target)))
-         (count (length candidates)))
-    (when (> count 2)
-      (user-error "consult-jj: Operation diff accepts at most two targets"))
-    (let ((operations
-           (mapcar
-            (lambda (candidate)
-              (or (get-text-property 0 'consult-jj-operation candidate)
-                  (user-error
-                   "consult-jj: Embark target does not carry an operation")))
-            (sort
-             (copy-sequence candidates)
-             (lambda (left right)
-               (> (or (get-text-property 0 'consult-jj-op-log-index left) 0)
-                  (or (get-text-property 0 'consult-jj-op-log-index right)
-                      0)))))))
-      (apply run
-             (plist-put
-              (copy-sequence args)
-              :action
-              (lambda (_targets)
-                (apply action operations)))))))
+(cl-defun consult-jj-embark--evolution-diff-targets
+    (&rest args &key action candidates target &allow-other-keys)
+  "Retain the displayed history when comparing a single version."
+  (let ((history (get-text-property 0 'consult-jj-evolog-history
+                                    (or target (car candidates)))))
+    (apply #'consult-jj-embark--history-diff-targets
+           (plist-put args :action (lambda (from &optional to)
+                                    (funcall action from to history))))))
+
+(cl-defun consult-jj-embark--history-diff-targets
+    (&rest args &key run action type candidates target &allow-other-keys)
+  "Pass up to two history entries to ACTION in lower-to-upper row order."
+  (let ((rows (or candidates (list target)))
+        (enable-recursive-minibuffers t))
+    (when (> (length rows) 2)
+      (user-error "Select at most two history entries to compare"))
+    (let ((entries (mapcar (lambda (row) (or (get-text-property 0 type row)
+                                             (user-error "Missing %s target" type)))
+                           (cl-sort (copy-sequence rows) #'>
+                                    :key (lambda (row)
+                                           (get-text-property 0 'consult-jj-history-index row))))))
+      (apply run (plist-put args :action (lambda (_) (apply action entries)))))))
 
 (cl-defun consult-jj-embark--bookmark-move-source
     (&rest args &key run target &allow-other-keys)

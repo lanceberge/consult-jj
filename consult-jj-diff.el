@@ -16,7 +16,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'json)
-(require 'consult)
+(require 'consult-jj-diff-display)
 (require 'consult-jj-hunk)
 (require 'consult-jj-modified-file)
 
@@ -27,9 +27,7 @@
 (declare-function consult-jj-read-revision "consult-jj-revision")
 (declare-function consult-jj--revision-id "consult-jj-revision")
 (declare-function consult-jj--live-candidate-collection "consult-jj-session")
-(declare-function consult-jj--diff-preview-state "consult-jj")
 (declare-function consult-jj--modified-target-kind "consult-jj")
-(declare-function consult-jj--display-diff "consult-jj")
 (declare-function consult-jj-jj--run "consult-jj-jj")
 (declare-function consult-jj-jj--modified-files-from-hunks "consult-jj-jj")
 

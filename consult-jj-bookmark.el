@@ -11,6 +11,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'consult)
 
 (cl-defstruct (consult-jj-bookmark
                (:constructor consult-jj-bookmark-create)
@@ -70,6 +71,19 @@ The function receives the repository root and must return a list of
     (if (eq consult-jj-bookmark-function #'consult-jj-collect-bookmarks)
         bookmarks
       (consult-jj-bookmark--associate-remotes bookmarks))))
+
+(defun consult-jj--bookmark-candidate (bookmark index)
+  "Build a completion candidate for BOOKMARK disambiguated by INDEX."
+  (let ((candidate
+         (consult--tofu-append (consult-jj-bookmark-revision bookmark) index)))
+    (add-text-properties 0 1 (list 'consult-jj-bookmark bookmark) candidate)
+    candidate))
+
+(defun consult-jj--bookmark-candidates (bookmarks)
+  "Build completion candidates for structured BOOKMARKS in source order."
+  (cl-loop for bookmark in bookmarks
+           for index from 0
+           collect (consult-jj--bookmark-candidate bookmark index)))
 
 (provide 'consult-jj-bookmark)
 ;;; consult-jj-bookmark.el ends here
