@@ -66,6 +66,11 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ("C-c jgf" . #'consult-jj-git-fetch)
   ("C-c jgp" . #'consult-jj-git-push)
 
+  ("C-c jdf" . #'consult-jj-diff-file)
+  ("C-c j= r" . #'consult-jj-ediff)
+  ("C-c j= f" . #'consult-jj-ediff-file)
+  ("C-c j= o" . #'consult-jj-op-ediff)
+
   ("C-c jT" . #'consult-jj-timemachine)
 
   ("C-c jwu" . #'consult-jj-workspace-update-stale)
@@ -125,7 +130,18 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ;; Don't kill minibuffers after running consult-jj's embark actions.
   ;; This variable can be customized w/ an alist of which actions you want to quit the
   ;; minibuffer but this config option is recommended as a reasonable default.
-  (embark-quit-after-action nil))
+  (embark-quit-after-action
+   '(
+     (consult-jj-ediff-file . t)
+     (consult-jj-ediff . t)
+     (consult-jj-op-ediff . t)
+     (t . nil))))
+
+(use-package ediff
+  :ensure nil
+  :custom
+  (ediff-window-setup-function 'ediff-setup-windows-plain)
+  (ediff-split-window-function #'split-window-horizontally))
 #+END_SRC
 
 * Usage
@@ -194,6 +210,8 @@ Run =consult-jj-diff= and provide the two revisions you'd like to diff. Narrow t
 
 You can also run =consult-jj-diff= via =embark-act= then hitting d on a revision from the =consult-jj-log= or =consult-jj-revision= minibuffer menus. It also works via =embark-act-all= with two selected revisions.
 
+Use =consult-jj-diff-file= or =consult-jj-ediff-file= to diff/ediff the contents of one specific file.
+
 ** Resolving Conflicts
 
 To address conflicts in your working copy, run =consult-jj-conflicted-files= or =consult-jj-conflicted-hunks=.
@@ -250,14 +268,17 @@ You can also run =consult-jj-restore-file-from-revision= directly and choose a r
 Run =consult-jj-op-log= to preview each operation's description and diff.
 Set =consult-jj-op-log-preview-style= to =show= for the summary or nil to disable previews.
 
-| Keybinding | Command               |
-|------------+-----------------------|
-| RET        | =consult-jj-op-show=    |
-| d          | =consult-jj-op-diff=    |
-| R          | =consult-jj-op-restore= |
-| r          | =consult-jj-op-revert=  |
+| =embark-act= Keybinding | Command               |
+|-----------------------+-----------------------|
+| RET                   | =consult-jj-op-show=    |
+| d                     | =consult-jj-op-diff=    |
+| ~=~                     | =consult-jj-op-ediff=   |
+| R                     | =consult-jj-op-restore= |
+| r                     | =consult-jj-op-revert=  |
 
-Run =M-x consult-jj-op-diff= to choose the source and destination operations
+Run =M-x consult-jj-op-diff= to choose the source and destination operations.
+Use =consult-jj-op-ediff= to pick a changed file from that comparison and open
+its two versions in Ediff.
 
 ** Browsing the evolution of a commit
 

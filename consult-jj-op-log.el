@@ -18,6 +18,8 @@
 (require 'consult-jj-diff-display)
 (require 'consult-jj-session)
 
+(declare-function consult-jj-ediff--operations "consult-jj-ediff")
+
 (defvar consult-jj-commit-modified-hook nil
   "Hook run after consult-jj successfully modifies commit history.")
 
@@ -273,6 +275,17 @@ Interactively, prompt for an operation when OPERATION is omitted."
 FROM and TO may each be a `consult-jj-operation' object or a full operation
 ID.  Interactively, prompt for either missing operation."
   (interactive)
+  (consult-jj-op-log--compare
+   from to
+   (lambda (root left right)
+     (consult-jj--display-diff
+      (consult-jj-jj--run
+       root "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--git"
+       "--from" left "--to" right)
+      consult-jj-op-diff-buffer-name root #'consult-jj-op-mode))))
+
+(defun consult-jj-op-log--compare (from to action)
+  "Read missing operations and call ACTION with the root and both IDs."
   (let* ((root (consult-jj--root))
          (default-directory root)
          (operations
@@ -288,12 +301,17 @@ ID.  Interactively, prompt for either missing operation."
                      (consult-jj-read-operation
                       (consult-jj-op-log--exclude-operation operations from)
                       "To operation: "))))
-      (consult-jj--display-diff
-       (consult-jj-jj--run
-        root "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--git"
-        "--from" (consult-jj-op-log--operation-id from)
-        "--to" (consult-jj-op-log--operation-id to))
-       consult-jj-op-diff-buffer-name root #'consult-jj-op-mode))))
+      (funcall action root (consult-jj-op-log--operation-id from)
+               (consult-jj-op-log--operation-id to)))))
+
+;;;###autoload
+(defun consult-jj-op-ediff (&optional from to)
+  "Select a changed file between operations FROM and TO and open Ediff.
+Prompt for missing operations as in `consult-jj-op-diff'.  Compare the
+file versions provided by `jj op diff', including changes outside @."
+  (interactive)
+  (require 'consult-jj-ediff)
+  (consult-jj-op-log--compare from to #'consult-jj-ediff--operations))
 
 ;;;###autoload
 (defun consult-jj-op-revert (&optional operation confirmed)

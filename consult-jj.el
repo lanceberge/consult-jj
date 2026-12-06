@@ -42,6 +42,11 @@ the hunk's worktree location temporarily.  The `none' style disables preview."
                  (const :tag "None" none))
   :group 'consult-jj)
 
+(defcustom consult-jj-find-file-command #'project-find-file
+  "Command that visits a file or returns its name or buffer."
+  :type 'function
+  :group 'consult-jj)
+
 (defcustom consult-jj-view-file-buffer-name "*consult-jj-revision-file*"
   "Name of the reusable buffer used for revision file views."
   :type 'string
@@ -154,6 +159,8 @@ integration extensions can use it to clear package-specific selection state."
 (require 'consult-jj-revset)
 (require 'consult-jj-tag)
 (require 'consult-jj-revision)
+(autoload 'consult-jj-ediff "consult-jj-ediff" nil t)
+(autoload 'consult-jj-ediff-file "consult-jj-ediff" nil t)
 (require 'consult-jj-op-log)
 (require 'consult-jj-evolog)
 (require 'consult-jj-workspace)
@@ -1975,24 +1982,25 @@ For plain file paths use SOURCE-REV."
         (kill-buffer buffer)))))
 
 (defun consult-jj--revision-file-buffer (revision file root buffer)
-  (let ((contents (consult-jj-jj--run
-                   root "--ignore-working-copy"
-                   "file" "show" "--revision" revision "--"
-                   (consult-jj-jj--file-pattern file))))
-    (with-current-buffer (get-buffer-create buffer)
-      (fundamental-mode)
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert contents))
-      (setq default-directory (file-name-as-directory root))
-      (set-buffer-modified-p nil)
-      (let ((buffer-file-name (expand-file-name file root)))
-        (set-auto-mode))
-      (font-lock-mode 1)
-      (font-lock-ensure)
-      (view-mode 1)
-      (goto-char (point-min))
-      (current-buffer))))
+  (consult-jj--file-content-buffer
+   (consult-jj-jj--file-contents root revision file) file root buffer))
+
+(defun consult-jj--file-content-buffer (contents file root buffer)
+  "Fill BUFFER with CONTENTS and display it in the major mode for FILE in ROOT."
+  (with-current-buffer (get-buffer-create buffer)
+    (fundamental-mode)
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert contents))
+    (setq default-directory (file-name-as-directory root))
+    (set-buffer-modified-p nil)
+    (let ((buffer-file-name (expand-file-name file root)))
+      (set-auto-mode))
+    (font-lock-mode 1)
+    (font-lock-ensure)
+    (view-mode 1)
+    (goto-char (point-min))
+    (current-buffer)))
 
 (defun consult-jj--read-modified-file-at-revision (revision root)
   "Read one file modified by REVISION under ROOT."

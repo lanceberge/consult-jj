@@ -20,6 +20,8 @@
 
 (defvar consult-jj-embark-file-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "J d") #'consult-jj-diff-file)
+    (define-key map (kbd "J =") #'consult-jj-ediff-file)
     (define-key map (kbd "J f") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "J t") #'consult-jj-embark--timemachine)
     map)
@@ -34,6 +36,8 @@
 
 (defvar consult-jj-modified-file-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "d") #'consult-jj-diff-file)
+    (define-key map (kbd "=") #'consult-jj-ediff-file)
     (define-key map (kbd "h") #'consult-jj-modified-hunks)
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
@@ -75,6 +79,7 @@
     (define-key map (kbd "n") #'consult-jj-new)
     (define-key map (kbd "M") #'consult-jj-merge)
     (define-key map (kbd "s") #'consult-jj-commit-squash)
+    (define-key map (kbd "=") #'consult-jj-ediff)
     (define-key map (kbd "d") #'consult-jj-diff)
     (define-key map (kbd "cf") #'consult-jj-conflicted-files)
     (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
@@ -86,6 +91,8 @@
 
 (defvar consult-jj-conflicted-file-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "d") #'consult-jj-diff-file)
+    (define-key map (kbd "=") #'consult-jj-ediff-file)
     (define-key map "h" #'consult-jj-conflicted-hunks)
     (define-key map "u" #'consult-jj-conflict-accept-upper)
     (define-key map "l" #'consult-jj-conflict-accept-lower)
@@ -117,6 +124,7 @@
     (define-key map (kbd "r") #'consult-jj-rebase)
     (define-key map (kbd "n") #'consult-jj-new-onto)
     (define-key map (kbd "M") #'consult-jj-merge)
+    (define-key map (kbd "=") #'consult-jj-ediff)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj bookmark candidates.")
@@ -126,6 +134,7 @@
     (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "M") #'consult-jj-merge)
+    (define-key map (kbd "=") #'consult-jj-ediff)
     (define-key map (kbd "d") #'consult-jj-diff)
     map)
   "Embark action map for consult-jj tag candidates.")
@@ -148,6 +157,8 @@
 
 (defvar consult-jj-diff-file-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "D") #'consult-jj-diff-file)
+    (define-key map (kbd "=") #'consult-jj-ediff-file)
     (define-key map (kbd "RET") #'consult-jj-diff-show)
     (define-key map (kbd "d") #'consult-jj-diff-show)
     (define-key map (kbd "h") #'consult-jj-diff-hunks)
@@ -174,6 +185,7 @@
 (defvar consult-jj-operation-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-op-show)
+    (define-key map (kbd "=") #'consult-jj-op-ediff)
     (define-key map (kbd "d") #'consult-jj-op-diff)
     (define-key map (kbd "r") #'consult-jj-op-revert)
     (define-key map (kbd "R") #'consult-jj-op-restore)
@@ -260,6 +272,9 @@
     consult-jj-view-file-in-revision
     consult-jj-evolog
     consult-jj-diff
+    consult-jj-ediff
+    consult-jj-ediff-file
+    consult-jj-diff-file
     consult-jj-diff-show
     consult-jj-diff-hunks
     consult-jj-diff-revert
@@ -284,6 +299,7 @@
     consult-jj-new
     consult-jj-merge
     consult-jj-op-diff
+    consult-jj-op-ediff
     consult-jj-evolog-interdiff
     consult-jj-workspace-forget
     consult-jj-workspace-update-stale)
@@ -317,6 +333,9 @@
     (consult-jj-restore-file-from-revision . consult-jj-embark--revision-files)
     (consult-jj-evolog . consult-jj-embark--evolog-target)
     (consult-jj-view-file-in-revision . consult-jj-embark--view-file)
+    (consult-jj-ediff . consult-jj-embark--ediff)
+    (consult-jj-diff-file . consult-jj-embark--compare-files)
+    (consult-jj-ediff-file . consult-jj-embark--ediff)
     (consult-jj-diff . consult-jj-embark--diff-revisions)
     (consult-jj-diff-show . consult-jj-embark--diff-targets)
     (consult-jj-diff-hunks . consult-jj-embark--diff-targets)
@@ -354,6 +373,7 @@
     (consult-jj-evolog-show . consult-jj-embark--history-target)
     (consult-jj-evolog-show-operation . consult-jj-embark--history-target)
     (consult-jj-evolog-interdiff . consult-jj-embark--evolution-diff-targets)
+    (consult-jj-op-ediff . consult-jj-embark--ediff)
     (consult-jj-op-diff . consult-jj-embark--history-diff-targets)
     (consult-jj-op-revert . consult-jj-embark--history-target)
     (consult-jj-op-restore . consult-jj-embark--history-target)
@@ -398,8 +418,16 @@
       (consult-jj-embark--enable)
     (consult-jj-embark--disable)))
 
+(defun consult-jj-embark--diff-quit-setting ()
+  "Default to closing the revision picker when using per-action Embark settings."
+  (when (and (consp embark-quit-after-action)
+             (not (assq 'consult-jj-diff embark-quit-after-action)))
+    (setq-local embark-quit-after-action
+                (cons '(consult-jj-diff . t) embark-quit-after-action))))
+
 (defun consult-jj-embark--enable ()
   "Register consult-jj target maps with Embark."
+  (add-hook 'minibuffer-setup-hook #'consult-jj-embark--diff-quit-setting)
   (unless consult-jj-embark--installed-file-keymap-entry
     (let* ((existing (assq 'file embark-keymap-alist))
            (maps (if existing (ensure-list (cdr existing))
@@ -453,6 +481,7 @@
 
 (defun consult-jj-embark--disable ()
   "Remove consult-jj target map registrations owned by the mode."
+  (remove-hook 'minibuffer-setup-hook #'consult-jj-embark--diff-quit-setting)
   (when consult-jj-embark--installed-file-keymap-entry
     (setq embark-keymap-alist
           (delq consult-jj-embark--installed-file-keymap-entry
@@ -751,6 +780,63 @@ repository root crosses the Embark seam."
             (plist-put (copy-sequence args) :candidates revisions)
             :action
             (lambda (selected) (apply action selected))))))
+
+(defvar-local consult-jj-embark--pending-ediff-panel nil
+  "Last control panel opened while this minibuffer remains active.")
+
+(declare-function ediff-recenter "ediff-util")
+
+(defun consult-jj-embark--schedule-ediff-focus (&optional panel)
+  "Select PANEL after Embark restores its action window.
+On minibuffer exit, use its most recent pending panel."
+  (let ((control (or panel consult-jj-embark--pending-ediff-panel)))
+    (embark--run-after-command
+     (lambda ()
+       (when (and (buffer-live-p control) (not (active-minibuffer-window)))
+         ;; Exiting a kept-open picker can restore its pre-Ediff layout.
+         (unless (get-buffer-window control t)
+           (with-current-buffer control (ediff-recenter t)))
+         (when-let* ((window (get-buffer-window control t)))
+           (unless (eq (window-frame window) (selected-frame))
+             (select-frame-set-input-focus (window-frame window)))
+           (select-window window)))))))
+
+(cl-defun consult-jj-embark--ediff (&rest args &key action &allow-other-keys)
+  "Run the target adapter for ACTION and retain Ediff's control-window selection."
+  (let ((previous (car (bound-and-true-p ediff-session-registry))))
+    (prog1
+        (apply (pcase-exhaustive action
+                 ('consult-jj-ediff #'consult-jj-embark--diff-revisions)
+                 ('consult-jj-ediff-file #'consult-jj-embark--compare-files)
+                 ('consult-jj-op-ediff #'consult-jj-embark--history-diff-targets))
+               args)
+      (let ((panel (window-buffer (selected-window))))
+        (when (and (not (eq panel previous))
+                   (eq panel (car (bound-and-true-p ediff-session-registry))))
+          (if-let* ((minibuffer (active-minibuffer-window)))
+              (with-current-buffer (window-buffer minibuffer)
+                (setq consult-jj-embark--pending-ediff-panel panel)
+                (add-hook 'minibuffer-exit-hook #'consult-jj-embark--schedule-ediff-focus nil t))
+            (consult-jj-embark--schedule-ediff-focus panel)))))))
+
+(cl-defun consult-jj-embark--compare-files
+    (&rest args &key run action type candidates target &allow-other-keys)
+  "Pass file targets and any known comparison revisions to ACTION."
+  (let ((enable-recursive-minibuffers t))
+    (if (eq type 'consult-jj-diff-file)
+        (apply #'consult-jj-embark--diff-targets
+               (plist-put (copy-sequence args) :action
+                          (lambda (files)
+                            (let ((default-directory consult-jj-diff--root))
+                              (funcall action files consult-jj-diff--from consult-jj-diff--to)))))
+      (apply run
+             (plist-put (copy-sequence args) :candidates
+                        (mapcar (lambda (row)
+                                  (if (eq type 'file)
+                                      (expand-file-name row)
+                                    (or (get-text-property 0 type row)
+                                        (user-error "Missing %s target" type))))
+                                (or candidates (list target))))))))
 
 (cl-defun consult-jj-embark--diff-targets
     (&rest args &key run action candidates target &allow-other-keys)

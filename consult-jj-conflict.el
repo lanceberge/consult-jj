@@ -1577,18 +1577,7 @@
     source))
 
 (defun consult-jj-conflict--read (root &rest args)
-  (let* ((default-directory root)
-         (stderr (make-nearby-temp-file "consult-jj-stderr-")))
-    (unwind-protect
-        (with-temp-buffer
-          (let ((status (apply #'process-file consult-jj-jj-executable nil (list t stderr) nil
-                               (append consult-jj-jj--global-flags args))))
-            (unless (equal status 0)
-              (erase-buffer)
-              (insert-file-contents stderr)
-              (user-error "consult-jj: jj failed (%s): %s" status (string-trim (buffer-string))))
-            (buffer-string)))
-      (delete-file stderr))))
+  (consult-jj-jj--stdout root args))
 
 (defun consult-jj-conflict--buffer-blocks ()
   (save-excursion

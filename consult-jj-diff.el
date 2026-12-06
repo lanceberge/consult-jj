@@ -23,12 +23,17 @@
 (defvar consult-jj--commit-modified-root)
 (defvar consult-jj--diff-preview-buffer-name)
 (defvar consult-jj-jj-patch-executable)
+(defvar consult-jj-find-file-command)
 (declare-function consult-jj--root "consult-jj")
 (declare-function consult-jj-read-revision "consult-jj-revision")
 (declare-function consult-jj--revision-id "consult-jj-revision")
 (declare-function consult-jj--live-candidate-collection "consult-jj-session")
 (declare-function consult-jj--modified-target-kind "consult-jj")
 (declare-function consult-jj-jj--run "consult-jj-jj")
+(declare-function consult-jj-jj--stdout "consult-jj-jj")
+(declare-function consult-jj-jj--file-pattern "consult-jj-jj")
+(declare-function consult-jj-conflicted-file-p "consult-jj-conflict")
+(declare-function consult-jj-conflicted-file-path "consult-jj-conflict")
 (declare-function consult-jj-jj--modified-files-from-hunks "consult-jj-jj")
 
 (defvar consult-jj-diff--from nil "FROM revision of the active Diff browser.")
@@ -41,6 +46,92 @@
 Read either missing revision through `consult-jj-read-revision'.  Bookmark
 and Tag references stay symbolic; Commit objects use exact commit IDs."
   (interactive)
+  (consult-jj-diff--with-revisions from to #'consult-jj-diff--browse-files))
+
+;;;###autoload
+(defun consult-jj-diff-file (&optional files from to)
+  "Display one patch for FILES between FROM and TO, reading missing revisions.
+Use the visited file by default.  With a prefix or no visited file, pick
+one with `consult-jj-find-file-command'.  FILES accepts paths, modified
+files, and conflicted files, individually or as a list."
+  (interactive)
+  (consult-jj-diff--with-files files from to #'consult-jj-diff--show-files))
+
+(defun consult-jj-diff--target-names (file)
+  "Return FILE's possible names in before-to-after order."
+  (pcase file
+    ((pred consult-jj-modified-file-p)
+     (delete-dups (delq nil (list (consult-jj-modified-file-before-path file)
+                                  (consult-jj-modified-file-after-path file)))))
+    ((pred consult-jj-conflicted-file-p) (list (consult-jj-conflicted-file-path file)))
+    ((pred stringp)
+     (list (file-relative-name (expand-file-name file consult-jj-diff--root)
+                               consult-jj-diff--root)))
+    (_ (user-error "Expected a file target"))))
+
+(defun consult-jj-diff--listed-paths (revision filesets)
+  "Return paths matching the literal FILESETS in REVISION."
+  (split-string
+   (consult-jj-jj--stdout
+    consult-jj-diff--root
+    (append (list "--ignore-working-copy" "file" "list" "-r" revision
+                  "-T" "path ++ \"\\0\"" "--") filesets))
+   "\0" t))
+
+(defun consult-jj-diff--resolve-files (files)
+  "Resolve FILES to (BEFORE-PATH . AFTER-PATH) pairs in the active comparison.
+Either side can be nil for an addition or deletion."
+  (let* ((names-by-file (mapcar #'consult-jj-diff--target-names files))
+         (paths (seq-uniq (apply #'append names-by-file)))
+         (filesets (mapcar #'consult-jj-jj--file-pattern paths))
+         (before (consult-jj-diff--listed-paths consult-jj-diff--from filesets))
+         (after (consult-jj-diff--listed-paths consult-jj-diff--to filesets)))
+    (cl-loop for names in names-by-file
+             for left = (seq-find (lambda (path) (member path before)) names)
+             for right = (seq-find (lambda (path) (member path after)) (reverse names))
+             unless (or left right) do (user-error "%s is absent from both revisions" (car names))
+             collect (cons left right))))
+
+(defun consult-jj-diff--show-files (files)
+  "Show one Git-format patch for FILES in the active comparison."
+  (let* ((pairs (consult-jj-diff--resolve-files files))
+         (paths (delete-dups (delq nil (cl-loop for (left . right) in pairs
+                                                append (list left right))))))
+    (consult-jj--display-diff
+     (consult-jj-jj--stdout
+      consult-jj-diff--root
+      (append (list "--ignore-working-copy" "diff" "--git"
+                    "--from" consult-jj-diff--from "--to" consult-jj-diff--to "--")
+              (mapcar #'consult-jj-jj--file-pattern paths)))
+     consult-jj-hunk-diff-buffer-name consult-jj-diff--root)))
+
+(defun consult-jj-diff--pick-file ()
+  "Return the path selected by `consult-jj-find-file-command'."
+  (save-window-excursion
+    (save-current-buffer
+      (let* ((current-prefix-arg nil)
+             (result (call-interactively consult-jj-find-file-command)))
+        (or (cond ((stringp result) result)
+                  ((bufferp result) (buffer-file-name result))
+                  (t buffer-file-name))
+            (user-error "The file command did not select a file"))))))
+
+(defun consult-jj-diff--with-files (files from to action)
+  "Select missing FILES, FROM and TO, then run ACTION in that comparison."
+  (require 'consult-jj)
+  (let* ((files (ensure-list
+                 (or files (and (not current-prefix-arg) buffer-file-name)
+                     (consult-jj-diff--pick-file))))
+         (first (car files))
+         (default-directory
+          (if (and (stringp first) (file-name-absolute-p first))
+              (file-name-directory first)
+            default-directory)))
+    (consult-jj-diff--with-revisions
+     from to (lambda () (funcall action files)))))
+
+(defun consult-jj-diff--with-revisions (from to action)
+  "Read missing FROM and TO revisions, then call ACTION in that comparison."
   (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
          (default-directory root))
     (setq from (or from (consult-jj-read-revision "Diff from: " root)))
@@ -50,10 +141,10 @@ and Tag references stay symbolic; Commit objects use exact commit IDs."
         (let ((consult-jj-diff--from (consult-jj--revision-id from))
               (consult-jj-diff--to (consult-jj--revision-id to))
               (consult-jj-diff--root root))
-          (consult-jj-diff--browse-files))))))
+          (funcall action))))))
 
-(defun consult-jj-diff--browse-files ()
-  "Browse changed files for the current directional comparison."
+(defun consult-jj-diff--browse-files (&optional action)
+  "Browse changed files and pass the selected file list to ACTION."
   (let* ((files (consult-jj-diff--collect-files
                  consult-jj-diff--root nil
                  (cons consult-jj-diff--from consult-jj-diff--to)))
@@ -77,7 +168,7 @@ and Tag references stay symbolic; Commit objects use exact commit IDs."
                            (consult-jj-hunk->diff
                             (consult-jj-modified-file-hunks target)))
                          consult-jj--diff-preview-buffer-name))))
-      (consult-jj-diff-show (list file)))))
+      (funcall (or action #'consult-jj-diff-show) (list file)))))
 
 (defun consult-jj-diff--collect-files (root _tier revisions)
   "Collect changed files under ROOT for ordered REVISIONS."

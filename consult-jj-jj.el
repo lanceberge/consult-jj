@@ -1067,6 +1067,33 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :absent-p (not (seq-some #'identity target))
      :tracked-p (and (assq 'tracking_target record) t))))
 
+(defun consult-jj-jj--stdout (root args &optional reject-diagnostics)
+  "Return stdout from running jj ARGS in ROOT, reporting stderr on failure.
+With REJECT-DIAGNOSTICS, also fail if jj writes to stderr on success."
+  (let* ((default-directory root)
+         (stderr (make-nearby-temp-file "consult-jj-stderr-")))
+    (unwind-protect
+        (with-temp-buffer
+          (let ((status (apply #'process-file consult-jj-jj-executable nil (list t stderr) nil
+                               (append consult-jj-jj--global-flags args))))
+            (unless (and (equal status 0)
+                         (or (not reject-diagnostics)
+                             (zerop (file-attribute-size (file-attributes stderr)))))
+              (erase-buffer)
+              (insert-file-contents stderr)
+              (let ((diagnostic (string-trim (buffer-string))))
+                (if (equal status 0)
+                    (user-error "consult-jj: %s" diagnostic)
+                  (user-error "consult-jj: jj failed (%s): %s" status diagnostic))))
+            (buffer-string)))
+      (delete-file stderr))))
+
+(defun consult-jj-jj--file-contents (root revision file)
+  "Read FILE at REVISION in ROOT without user-configured file headers."
+  (consult-jj-jj--stdout
+   root (list "--ignore-working-copy" "--config" "templates.file_show=''"
+              "file" "show" "--revision" revision "--" (consult-jj-jj--file-pattern file))))
+
 (defun consult-jj-jj--run (root &rest args)
   "Run jj with ARGS in ROOT and return stdout as a string."
   (let ((default-directory root))
