@@ -4,9 +4,7 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 
 * High-Level Overview
 
-What =consult-jj= intends is to make all jj workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through =embark-act= and =embark-act-all=. (open a minibuffer described below, hit =hit embark-act=, then hit =C-h= to see what commands are available).
-
-Embark integration is provided as an optional extension but is highly recommended.
+=consult-jj= makes Jujutsu workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through =embark-act= and =embark-act-all=.
 
 - the commit history, or log :: =consult-jj-log=
 - modified files :: =consult-jj-modified-files=
@@ -20,8 +18,11 @@ Embark integration is provided as an optional extension but is highly recommende
 
 Consult is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
 
+Embark integration is provided as an optional extension but is highly recommended.
+
 * Context
 
+For those unfamiliar with jujutsu:
 Jujutsu is a version control system designed using Git as a backend. Jujutsu, or jj, has a number of advantages over git:
 - Rebasing, reordering, and rewriting history are simpler, safer, and more powerful in =jj= than git
 - All changes are automatically snapshotted and can be restored whenever you run any =jj= command
@@ -39,7 +40,7 @@ If you're not currently a jj user and any of those advantages sound compelling t
 ** Motivation
 
 Consult and Embark have been slowly replacing every workflow of mine in Emacs, with version control management
-being the one workflow that has yet to be replaced. I used Magit for many years, but now that I've started using jujutsu instead, I haven't found a great replacement. Furthermore, Magit does an incredible job at helping you
+being the one workflow that has yet to be replaced. I used Magit for many years, but now that I've started using jujutsu instead, I haven't found a great replacement. Magit does an incredible job at helping you
 navigate the Git index, but jj doesn't even have an index. As a result, I don't think a UI like Magit's is generally suitable for jj. For jj, in most cases you will only need a lightweight UI, and a more flexible but heavy UI should be available on-demand.
 
 As far as why I wanted an alternative to the jj cli in the first place, the main issue I have is with mental overhead. Most jj workflows for me involve running =jj log=, then either copying or remembering the revision, then running a subsequent jj command using that revision. I prefer a ui like =consult-jj= which makes commits, tags, workspaces, etc. actionable through with Embark. From an intuitive point of view, I don't care about the revision id anyways, I know what my commits contain based on their descriptions. A minibuffer menu lets me narrow to commits based on their descriptions then act on them. If you're an emacs user in the first place then you probably already know the value of replacing CLIs with actionable text-based interfaces like Dired.
@@ -147,6 +148,10 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 #+END_SRC
 
 * Usage
+** Discovering Embark Actions
+
+In any of the =consult-jj= minibuffer menus, run =embark-act= followed by =C-h= to discover which embark actions are available.
+
 ** Making a Commit
 
 The main entrypoint for making a commit is the =consult-jj-split= command. If you want to commit all changes, run =consult-jj-split= interactively. Or run either =consult-jj-modified-files= or =consult-jj-modified-hunks=. To split all changes, run =embark-act-all= then s to split. To split a subset of changes, run =embark-select= on them, then =embark-act-all=, then hit s.
@@ -168,10 +173,6 @@ If you want to squash changes from a previous commit (e.g. not the working copy)
 - hit f or h to view the files or hunks in that commit
 - either act on the hunk you want to squash or =embark-select= multiple then =embark-act-all=
 - hit =S= to squash then choose the destination commit of those hunks or files
-
-** Discovering Embark Actions
-
-In any of the =consult-jj= minibuffer menus, run =embark-act= followed by =C-h= to discover which embark actions are available.
 
 ** Rebasing a Commit (or multiple commits in one)
 

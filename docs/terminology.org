@@ -1,1 +1,2 @@
 Target: a candidate for embark actions. This is a target in any consult-jj minibuffer
+Revision: A jujutsu commit identiied by a bookmark, tag, or commit
