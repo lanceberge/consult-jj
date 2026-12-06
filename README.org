@@ -4,7 +4,7 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 
 * High-Level Overview
 
-=consult-jj= makes Jujutsu workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through =embark-act= and =embark-act-all=.
+=consult-jj= makes Jujutsu workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through [[https://github.com/oantolin/embark][Embark]] via =embark-act= and =embark-act-all=.
 
 - the commit history, or log :: =consult-jj-log=
 - modified files :: =consult-jj-modified-files=
@@ -16,7 +16,7 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 - git remotes :: =consult-jj-git-remote=
 - conflicts :: =consult-jj-conflicted-hunks= and =consult-jj-conflicted-files=
 
-Consult is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
+[[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
 
 Embark integration is provided as an optional extension but is highly recommended.
 
@@ -146,6 +146,40 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   (ediff-window-setup-function #'ediff-setup-windows-plain)
   (ediff-split-window-function #'split-window-horizontally))
 #+END_SRC
+
+** Additional recommended config for =Vertico= users
+
+For users of [[https://github.com/minad/vertico][Vertico]], I find it really pleasant to use buffer-style previews with =vertico-multiform= for a few of the =consult-jj= minibuffers:
+
+#+BEGIN_SRC emacs-lisp
+(use-package vertico-multiform
+  :ensure nil
+  :after vertico
+  :demand t
+  :custom
+  (vertico-multiform-commands
+   '((consult-jj-revision buffer (:not indexed))
+     (consult-jj-log buffer (:not indexed))
+     (consult-jj-rebase buffer (:not indexed))
+     (consult-jj-squash buffer (:not indexed))
+     (consult-jj-commit-squash buffer (:not indexed))))
+  :config
+  (unless vertico-multiform-mode
+    (vertico-multiform-mode 1)))
+#+END_SRC
+
+** For =diff-hl= users
+
+[[https://github.com/dgutov/diff-hl][diff-hl]] provides a git-gutter style ui for viewing which hunks in your current buffer have been modified.
+
+Diff-hl integration is provided via this config:
+
+#+BEGIN_SRC emacs-lisp
+(require 'consult-jj-diff-hl)
+(consult-jj-diff-hl-mode 1)
+#+END_SRC
+
+This signals to diff-hl to update your diff-hl gutter when =consult-jj= operations modify your working copy.
 
 * Usage
 ** Discovering Embark Actions
@@ -346,17 +380,6 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 
 - Line-based hunk operations are not yet supported. The workflow I have in mind for this would be to =embark-export=
   to a magit-style of interactive diff editor, select the hunks you want, then squash/restore/split
-
-* Other optional extensions
-
-Diff-hl integration is provided via this config:
-
-#+BEGIN_SRC emacs-lisp
-(require 'consult-jj-diff-hl)
-(consult-jj-diff-hl-mode 1)
-#+END_SRC
-
-This signals to diff-hl to update your diff-hl gutter when =consult-jj= operations modify your working copy.
 
 * Notes
 
