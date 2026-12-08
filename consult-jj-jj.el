@@ -50,6 +50,10 @@ These references have the special remote name `git' and are displayed with an
   "One captured modified-change snapshot."
   conflicted-paths file-statuses hunks)
 
+(defun consult-jj-jj--author-timestamp-template (commit)
+  "Return a jj template for COMMIT's RFC 3339 author timestamp."
+  (concat commit ".author().timestamp().format(\"%Y-%m-%dT%H:%M:%S%.3f%:z\")"))
+
 (defun consult-jj-jj--commit-record-template (commit)
   "Return a JSON-record template for Jujutsu COMMIT expression."
   (concat
@@ -74,8 +78,8 @@ These references have the special remote name `git' and are displayed with an
    "\",\\\"author_name\\\":\", " commit ".author().name().escape_json(),"
    "\",\\\"author_email\\\":\", stringify(" commit
    ".author().email()).escape_json(),"
-   "\",\\\"timestamp\\\":\", " commit
-   ".author().timestamp().format(\"%Y-%m-%dT%H:%M:%S%.3f%:z\").escape_json(),"
+   "\",\\\"timestamp\\\":\", " (consult-jj-jj--author-timestamp-template commit)
+   ".escape_json(),"
    "\",\\\"bookmarks\\\":\", json(" commit ".local_bookmarks().map(|r| r.name())),"
    "\",\\\"remote_refs\\\":\", json(" commit
    ".remote_bookmarks().filter(|r| r.remote() != \"git\")),"
