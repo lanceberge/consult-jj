@@ -193,7 +193,7 @@ Lisp callers that supply both arguments do not prompt."
          (default-directory root)
          (bookmarks
           (unless source
-            (funcall consult-jj-bookmark-function root)))
+            (consult-jj-bookmark--collect root)))
          (source
           (or source
               (consult-jj-read-bookmark
@@ -212,7 +212,7 @@ Lisp callers that supply both arguments do not prompt."
                  (consult-jj--local-bookmark-named-p
                   (consult-jj-bookmark-name source)
                   (or bookmarks
-                      (funcall consult-jj-bookmark-function root)))))))
+                      (consult-jj-bookmark--collect root)))))))
           (when (or
                  (not track-p)
                  (y-or-n-p
@@ -270,8 +270,7 @@ omitted, prompt for one local bookmark."
   (let* ((root (consult-jj--root))
          (bookmarks (or bookmarks
                         (consult-jj-read-bookmark
-                         (seq-remove #'consult-jj-bookmark-remote
-                                     (consult-jj-bookmark--collect root))
+                         (consult-jj-bookmark--collect-local root)
                          "Push bookmark: "))))
     (when bookmarks
       (apply #'consult-jj-jj--run root "git" "push"
@@ -402,7 +401,7 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
                    (consult-jj-bookmark-revision default)))
                 candidates))))
     (when candidates
-      (consult--read
+      (consult-jj-bookmark--prompt
        (if live-root
            (consult-jj--live-candidate-collection
             candidates live-root 'bookmark nil
@@ -416,13 +415,10 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
                    root))
               #'consult-jj--present-session-bookmarks))
          candidates)
-       :prompt (or prompt "Jujutsu bookmarks: ")
-       :category 'consult-jj-bookmark
+       prompt
        :require-match t
-       :sort nil
        :lookup #'consult-jj--lookup-bookmark
-       :default default-candidate
-       :history '(:input consult--line-history)))))
+       :default default-candidate))))
 
 ;;;###autoload
 (defun consult-jj-commit-duplicate
@@ -1752,19 +1748,10 @@ the move, or after tracking when the subsequent move fails."
 
 (defun consult-jj--read-bookmark-set-name (target root)
   "Read a local bookmark name for TARGET under ROOT."
-  (completing-read
-   "Bookmark name: "
-   (mapcar
-    #'consult-jj-bookmark-name
-    (cl-remove-if
-     #'consult-jj-bookmark-remote
-     (funcall consult-jj-bookmark-function root)))
-   nil nil
-   (if (consult-jj-bookmark-p target)
-       (or (and (consult-jj-bookmark-remote target)
-                (consult-jj-bookmark-name target))
-           "")
-     "")))
+  (consult-jj-read-bookmark-name
+   (consult-jj-bookmark--collect-local root) "Bookmark name: " nil
+   (and (consult-jj-bookmark-p target) (consult-jj-bookmark-remote target)
+        (consult-jj-bookmark-name target))))
 
 (defun consult-jj--bookmark-set-revision (target)
   "Return the Jujutsu revision represented by bookmark TARGET."

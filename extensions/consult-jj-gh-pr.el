@@ -54,6 +54,16 @@ Run jj in ROOT.  Return nil when no title is available."
         (seq-mapcat #'consult-jj-commit-bookmarks
                     (seq-filter #'consult-jj-commit-parent-p commits)))))
 
+(defun consult-jj-gh-pr--read-head-bookmark (root names)
+  "Read one of the configured local head NAMES in ROOT."
+  (let* ((locals (consult-jj-bookmark--collect-local root))
+         (bookmarks
+          (mapcar (lambda (name)
+                    (or (cl-find name locals :key #'consult-jj-bookmark-name :test #'equal)
+                        (consult-jj-bookmark-create :name name :revision name)))
+                  names)))
+    (consult-jj-read-bookmark-name bookmarks "Head bookmark: " t)))
+
 (defun consult-jj-gh-pr--read-head (root prompt)
   "Return the GitHub repository and head branch for ROOT.
 When PROMPT is non-nil, read the branch directly from GitHub."
@@ -70,7 +80,7 @@ When PROMPT is non-nil, read the branch directly from GitHub."
          (branch (pcase bookmarks
                    ('nil (consult-gh--read-branch repo nil "Head branch: " t))
                    (`(,only) only)
-                   (_ (completing-read "Head bookmark: " bookmarks nil t)))))
+                   (_ (consult-jj-gh-pr--read-head-bookmark root bookmarks)))))
     (when (string-empty-p (or branch ""))
       (user-error "No head branch selected"))
     (list repo (substring-no-properties branch))))

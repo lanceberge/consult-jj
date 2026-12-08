@@ -72,18 +72,39 @@ The function receives the repository root and must return a list of
         bookmarks
       (consult-jj-bookmark--associate-remotes bookmarks))))
 
-(defun consult-jj--bookmark-candidate (bookmark index)
-  "Build a completion candidate for BOOKMARK disambiguated by INDEX."
-  (let ((candidate
-         (consult--tofu-append (consult-jj-bookmark-revision bookmark) index)))
-    (add-text-properties 0 1 (list 'consult-jj-bookmark bookmark) candidate)
-    candidate))
+(defun consult-jj-bookmark--collect-local (root)
+  "Return local bookmarks in ROOT with their associated remote refs."
+  (seq-remove #'consult-jj-bookmark-remote (consult-jj-bookmark--collect root)))
+
+(defun consult-jj--bookmark-candidate (bookmark &optional label)
+  "Attach BOOKMARK to its editable name or to the supplied LABEL."
+  (propertize (or label (consult-jj-bookmark-name bookmark))
+              'consult-jj-bookmark bookmark))
 
 (defun consult-jj--bookmark-candidates (bookmarks)
   "Build completion candidates for structured BOOKMARKS in source order."
   (cl-loop for bookmark in bookmarks
            for index from 0
-           collect (consult-jj--bookmark-candidate bookmark index)))
+           collect (consult-jj--bookmark-candidate
+                    bookmark (consult--tofu-append (consult-jj-bookmark-revision bookmark)
+                                                   index))))
+
+(defun consult-jj-bookmark--prompt (candidates prompt &rest options)
+  "Read from bookmark CANDIDATES with PROMPT and Consult OPTIONS."
+  (apply #'consult--read candidates
+         :prompt (or prompt "Jujutsu bookmarks: ")
+         :category 'consult-jj-bookmark
+         :sort nil
+         :history '(:input consult--line-history)
+         options))
+
+(defun consult-jj-read-bookmark-name (bookmarks prompt require-match &optional initial)
+  "Read a local bookmark name from BOOKMARKS with PROMPT and editable INITIAL.
+When REQUIRE-MATCH is nil, also accept a new name.  Return plain text."
+  (substring-no-properties
+   (consult-jj-bookmark--prompt
+    (mapcar #'consult-jj--bookmark-candidate bookmarks) prompt
+    :require-match require-match :initial initial)))
 
 (provide 'consult-jj-bookmark)
 ;;; consult-jj-bookmark.el ends here
