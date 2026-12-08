@@ -59,6 +59,23 @@
                                  consult-jj-evolog-buffer-name))
                (when-let* ((buffer (get-buffer name))) (kill-buffer buffer)))))))))
 
+(ert-deftest consult-jj-history-commit-timestamps-use-portable-format ()
+  (consult-jj-history-test--with-repo
+    (dolist (consult-jj-commit-two-line-mode '(nil t))
+      (let* ((commits (consult-jj-collect-commits root "@"))
+             (commit (car commits))
+             (timestamp (consult-jj-commit-timestamp commit)))
+        (should (= (length commits) 1))
+        (should (string-match-p
+                 "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}T[0-9]\\{2\\}:[0-9]\\{2\\}:[0-9]\\{2\\}\\.[0-9]\\{3\\}[+-][0-9]\\{2\\}:[0-9]\\{2\\}\\'"
+                 timestamp))
+        ;; Missing cached timestamps use a separate template during rebases.
+        (should (equal (date-to-time timestamp)
+                       (consult-jj--rebase-source-time
+                        (consult-jj-commit-create
+                         :commit-id (consult-jj-commit-commit-id commit))
+                        root)))))))
+
 (ert-deftest consult-jj-history-operation-preview-shows-description-and-highlighted-patch ()
   (consult-jj-history-test--with-repo
     (let ((operation (car (consult-jj-collect-operations root 1)))

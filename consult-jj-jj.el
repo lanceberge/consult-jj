@@ -75,7 +75,7 @@ These references have the special remote name `git' and are displayed with an
    "\",\\\"author_email\\\":\", stringify(" commit
    ".author().email()).escape_json(),"
    "\",\\\"timestamp\\\":\", " commit
-   ".author().timestamp().format(\"%+\").escape_json(),"
+   ".author().timestamp().format(\"%Y-%m-%dT%H:%M:%S%.3f%:z\").escape_json(),"
    "\",\\\"bookmarks\\\":\", json(" commit ".local_bookmarks().map(|r| r.name())),"
    "\",\\\"remote_refs\\\":\", json(" commit
    ".remote_bookmarks().filter(|r| r.remote() != \"git\")),"
