@@ -166,38 +166,47 @@ integration extensions can use it to clear package-specific selection state."
 (require 'consult-jj-workspace)
 
 ;;;###autoload
-(defun consult-jj-bookmark (&optional remote)
-  "Select a Jujutsu bookmark and create a new child commit there."
+(defun consult-jj-bookmark (&optional target)
+  "Select a bookmark and create a new child there.
+TARGET may be a commit or a Git remote whose bookmarks to browse."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
-         (name (and remote (consult-jj-git-remote-name remote)))
-         (bookmarks (if remote (consult-jj-git-remote-bookmarks remote)
-                      (consult-jj-bookmark--collect root))))
-    (if (null bookmarks)
-        (if name (message "No bookmarks known locally for %s" name)
-          (message "No Jujutsu bookmarks found."))
-      (when-let* ((selected (consult-jj--read-bookmark
-                             bookmarks (and name (format "Bookmarks on %s: " name))
-                             root nil name)))
-        (consult-jj-new-onto (list selected) nil nil root))))
+         (selected (if (consult-jj-commit-p target)
+                       (or (consult-jj-bookmark--choose-attached target "Jujutsu bookmarks: ")
+                           (consult-jj--browse-bookmarks root nil))
+                     (consult-jj--browse-bookmarks root target))))
+    (when selected (consult-jj-new-onto (list selected) nil nil root)))
   nil)
+
+(defun consult-jj--browse-bookmarks (root remote)
+  "Read a refreshable bookmark under ROOT, optionally restricted to REMOTE."
+  (let ((name (and remote (consult-jj-git-remote-name remote)))
+        (bookmarks (if remote (consult-jj-git-remote-bookmarks remote)
+                     (consult-jj-bookmark--collect root))))
+    (if bookmarks
+        (consult-jj--read-bookmark bookmarks (and name (format "Bookmarks on %s: " name))
+                                   root nil name)
+      (if name (message "No bookmarks known locally for %s" name)
+        (message "No Jujutsu bookmarks found."))
+      nil)))
 
 ;;;###autoload
 (defun consult-jj-bookmark-move (&optional source destination)
   "Move local bookmark SOURCE to DESTINATION.
-SOURCE is a structured bookmark and DESTINATION is a structured commit.
-Lisp callers that supply both arguments do not prompt."
+SOURCE is a bookmark or a commit from which to choose a bookmark.
+DESTINATION is a structured commit."
   (interactive)
   (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
          (default-directory root)
+         (prompt "Bookmark to move: ")
+         (given (if (consult-jj-commit-p source)
+                    (consult-jj-bookmark--choose-attached source prompt)
+                  source))
          (bookmarks
-          (unless source
+          (unless given
             (consult-jj-bookmark--collect root)))
-         (source
-          (or source
-              (consult-jj-read-bookmark
-               bookmarks "Bookmark to move: "))))
+         (source (or given (consult-jj-read-bookmark bookmarks prompt))))
     (when source
       (setq destination
             (or destination
@@ -250,36 +259,46 @@ TARGET and NAME do not prompt.  Return the bookmark name when it is set."
 ;;;###autoload
 (defun consult-jj-bookmark-advance (&optional targets)
   "Advance eligible local bookmarks using Jujutsu configuration.
-TARGETS may be a homogeneous list of local bookmark objects or local
-bookmark-name strings.  When nil, leave both eligibility and destination to
-Jujutsu configuration."
+TARGETS may be commits, local bookmarks, or a list of them.  A list of
+local bookmark names is also accepted.  When nil, leave eligibility and
+destination to Jujutsu configuration."
   (interactive)
-  (let ((root (consult-jj--root))
-        (names (consult-jj--bookmark-advance-names targets)))
+  (let* ((root (consult-jj--root))
+         (names (if (and (listp targets) (cl-every #'stringp targets)) targets
+                  (consult-jj-bookmark--local-target-names targets root "Advance bookmark: "))))
     (when (consult-jj-jj--bookmark-advance names root)
       (let ((consult-jj--commit-modified-root root))
         (run-hooks 'consult-jj-commit-modified-hook))))
   nil)
 
 ;;;###autoload
-(defun consult-jj-bookmark-push (&optional bookmarks)
-  "Push BOOKMARKS to Jujutsu's default push remote.
-BOOKMARKS may be a local bookmark object or a list of them.  When
-omitted, prompt for one local bookmark."
+(defun consult-jj-bookmark-push (&optional targets)
+  "Push local bookmarks from TARGETS to Jujutsu's default push remote.
+Accept commits, local bookmarks, or a list of them.  With no TARGETS,
+prompt for one local bookmark."
   (interactive)
   (let* ((root (consult-jj--root))
-         (bookmarks (or bookmarks
-                        (consult-jj-read-bookmark
-                         (consult-jj-bookmark--collect-local root)
-                         "Push bookmark: "))))
-    (when bookmarks
+         (names (consult-jj-bookmark--local-target-names
+                 (or targets (consult-jj-read-bookmark (consult-jj-bookmark--collect-local root)
+                                                       "Push bookmark: "))
+                 root "Push bookmark: ")))
+    (when (and names (cl-every (lambda (target) (consult-jj--bookmark-push-ready-p target root))
+                               (ensure-list targets)))
       (apply #'consult-jj-jj--run root "git" "push"
-             (cl-loop for bookmark in (ensure-list bookmarks)
-                      when (consult-jj-bookmark-remote bookmark)
-                      do (user-error "Select a local bookmark to push")
-                      append (list "-b" (consult-jj-bookmark-name bookmark))))
+             (cl-loop for name in names append (list "-b" (consult-jj-jj--exact-pattern name))))
       (consult-jj-git-remote--changed root)
       (message "Pushed to remote"))))
+
+(defun consult-jj--bookmark-push-ready-p (target root)
+  "Offer to describe TARGET before pushing one of its attached local bookmarks."
+  (or (not (consult-jj-commit-p target))
+      (not (string-blank-p (or (consult-jj-commit-description target) "")))
+      (null (consult-jj-bookmark--local-refs-on-commit target))
+      ;; Describing an earlier commit in the batch may have rewritten this one.
+      (let* ((id (consult-jj-jj--resolve-single-revision (consult-jj--commit-id target) root t))
+             (current (car (consult-jj-collect-commits root id))))
+        (or (not (string-blank-p (consult-jj-commit-description current)))
+            (not (string-blank-p (or (consult-jj-commit-describe current) "")))))))
 
 ;;;###autoload
 (defun consult-jj-bookmark-delete (&optional target)
@@ -292,11 +311,13 @@ that remote copy."
   (let* ((root (consult-jj--root))
          (default-directory root)
          (enable-recursive-minibuffers t)
+         (attached (and (consult-jj-commit-p target)
+                        (consult-jj-bookmark--choose-attached target "Delete bookmark: ")))
          (bookmark
           (cond
            ((consult-jj-bookmark-p target) target)
            ((consult-jj-commit-p target)
-            (consult-jj--bookmark-to-delete-on-commit target))
+            (or attached (consult-jj--read-bookmark-to-delete root nil)))
            ((or (null target) (stringp target))
             (consult-jj--read-bookmark-to-delete root target))
            (t (user-error "Select a bookmark or commit")))))
@@ -311,7 +332,7 @@ that remote copy."
                                   (consult-jj-bookmark-name bookmark)
                                   (mapconcat #'consult-jj-bookmark-remote refs ", ")))
                          refs)
-           (consult-jj-commit-p target) root))))))
+           attached root))))))
 
 (defun consult-jj--read-bookmark-to-delete (root name)
   "Find bookmark NAME in ROOT, prompting when NAME is nil."
@@ -321,22 +342,6 @@ that remote copy."
         (or (cl-find name bookmarks :key #'consult-jj-bookmark-revision :test #'equal)
             (user-error "Unknown bookmark %s" name))
       (consult-jj-read-bookmark bookmarks "Delete bookmark: "))))
-
-(defun consult-jj--bookmark-to-delete-on-commit (commit)
-  "Select a bookmark pointing to COMMIT using its collected refs."
-  (let* ((names (consult-jj-commit-bookmarks commit))
-         (remotes (consult-jj-commit-remote-refs commit))
-         (locals (mapcar (lambda (name)
-                           (consult-jj-bookmark-create :name name :revision name))
-                         names))
-         (refs (consult-jj-bookmark--associate-remotes (append locals remotes)))
-         (choices (seq-remove (lambda (ref)
-                                (and (consult-jj-bookmark-remote ref)
-                                     (member (consult-jj-bookmark-name ref) names)))
-                              refs)))
-    (cond ((null choices) (user-error "No bookmark points to this commit"))
-          ((null (cdr choices)) (car choices))
-          (t (consult-jj-read-bookmark choices "Delete bookmark: ")))))
 
 (defun consult-jj--delete-bookmark (bookmark push-refs scoped root)
   "Delete BOOKMARK in ROOT and push its deletion to PUSH-REFS.
@@ -1693,31 +1698,9 @@ DESTINATION-PROMPT labels the revision destination selection."
 
 (defun consult-jj--read-bookmark-set-target (root)
   "Read and return a bookmark destination commit under ROOT."
-  (let (target)
-    (let ((default-directory root)
-          (consult-jj-log-visit-function
-           (lambda (commit-id)
-             (setq target commit-id))))
-      (consult-jj-log))
-    target))
-
-(defun consult-jj--bookmark-advance-names (targets)
-  "Return local bookmark names represented by homogeneous TARGETS."
-  (cond
-   ((null targets) nil)
-   ((cl-every #'stringp targets) targets)
-   ((cl-every #'consult-jj-bookmark-p targets)
-    (mapcar
-     (lambda (bookmark)
-       (when (consult-jj-bookmark-remote bookmark)
-         (user-error
-          "consult-jj: Cannot advance remote bookmark `%s'"
-          (consult-jj-bookmark-revision bookmark)))
-       (consult-jj-bookmark-name bookmark))
-     targets))
-   (t
-    (user-error
-     "consult-jj: Bookmark advancement targets must have one representation"))))
+  (let ((tier (car consult-jj-log-revsets)))
+    (consult-jj-read-commit (funcall consult-jj-log-function root tier)
+                            "Set bookmark at commit: " nil tier)))
 
 (defun consult-jj--local-bookmark-named-p (name bookmarks)
   "Return non-nil when BOOKMARKS contains a local bookmark named NAME."
@@ -1733,8 +1716,7 @@ When TRACK-P is non-nil, first track SOURCE's remote bookmark.  Notify after
 the move, or after tracking when the subsequent move fails."
   (let ((consult-jj--commit-modified-root root))
     (when track-p
-      (consult-jj-jj--bookmark-track
-       (consult-jj-bookmark-revision source) root))
+      (consult-jj-jj--bookmark-track source root))
     (condition-case error-data
         (consult-jj-jj--bookmark-move
          (consult-jj-bookmark-name source)
@@ -1748,8 +1730,11 @@ the move, or after tracking when the subsequent move fails."
 
 (defun consult-jj--read-bookmark-set-name (target root)
   "Read a local bookmark name for TARGET under ROOT."
-  (consult-jj-read-bookmark-name
-   (consult-jj-bookmark--collect-local root) "Bookmark name: " nil
+  (consult-jj-bookmark--choose-name
+   (when (consult-jj-commit-p target)
+     (cl-remove-duplicates (consult-jj-bookmark--on-commit target)
+                           :key #'consult-jj-bookmark-name :test #'equal :from-end t))
+   root "Bookmark name: " t
    (and (consult-jj-bookmark-p target) (consult-jj-bookmark-remote target)
         (consult-jj-bookmark-name target))))
 

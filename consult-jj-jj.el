@@ -80,7 +80,7 @@ These references have the special remote name `git' and are displayed with an
    ".author().email()).escape_json(),"
    "\",\\\"timestamp\\\":\", " (consult-jj-jj--author-timestamp-template commit)
    ".escape_json(),"
-   "\",\\\"bookmarks\\\":\", json(" commit ".local_bookmarks().map(|r| r.name())),"
+   "\",\\\"local_refs\\\":\", json(" commit ".local_bookmarks()),"
    "\",\\\"remote_refs\\\":\", json(" commit
    ".remote_bookmarks().filter(|r| r.remote() != \"git\")),"
    "\",\\\"remote_bookmarks\\\":\", stringify(" commit
@@ -224,17 +224,19 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
 
 (defun consult-jj-jj--bookmark-set (name revision root)
   "Set local bookmark NAME at REVISION under ROOT."
-  (consult-jj-jj--run root "bookmark" "set" name
+  (consult-jj-jj--run root "bookmark" "set" (json-encode-string name)
                       "--revision" revision "--allow-backwards"))
 
 (defun consult-jj-jj--bookmark-move (name revision root)
   "Move local bookmark NAME to REVISION under ROOT."
-  (consult-jj-jj--run root "bookmark" "move" (concat "exact:" name)
+  (consult-jj-jj--run root "bookmark" "move" (consult-jj-jj--exact-pattern name)
                       "--to" revision "--allow-backwards"))
 
-(defun consult-jj-jj--bookmark-track (remote-bookmark root)
-  "Track exact REMOTE-BOOKMARK under ROOT."
-  (consult-jj-jj--run root "bookmark" "track" remote-bookmark))
+(defun consult-jj-jj--bookmark-track (bookmark root)
+  "Track the exact remote BOOKMARK under ROOT."
+  (consult-jj-jj--run root "bookmark" "track"
+                      (consult-jj-jj--exact-pattern (consult-jj-bookmark-name bookmark))
+                      "--remote" (consult-jj-jj--exact-pattern (consult-jj-bookmark-remote bookmark))))
 
 (defun consult-jj-jj--exact-pattern (name)
   "Return a Jujutsu string pattern matching only NAME."
@@ -246,7 +248,7 @@ Return non-nil when Jujutsu reports an actual bookmark update."
   (let ((output
          (apply #'consult-jj-jj--run
                 root "bookmark" "advance"
-                (mapcar (lambda (name) (concat "exact:" name)) names))))
+                (mapcar #'consult-jj-jj--exact-pattern names))))
     (not (equal (string-trim output) "No bookmarks to update."))))
 
 (defun consult-jj-jj--commit-parents (source root)
@@ -994,7 +996,8 @@ SEPARATORS identifies records followed by non-topology rows."
   "Build a structured commit from JSON alist RECORD with GRAPH-PREFIX.
 RECORD may contain flat log fields or a serialized commit under `commit'."
   (let* ((commit (or (alist-get 'commit record) record))
-         (author (alist-get 'author commit)))
+         (author (alist-get 'author commit))
+         (local-refs (mapcar #'consult-jj-jj--bookmark-from-record (alist-get 'local_refs record))))
     (consult-jj-commit-create
      :change-id (alist-get 'change_id commit)
      :short-change-id (alist-get 'short_change_id record)
@@ -1011,8 +1014,10 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :timestamp (or (alist-get 'timestamp record)
                     (alist-get 'timestamp author))
      :bookmarks
-     (let ((names (alist-get 'bookmarks record)))
-       (if (stringp names) (split-string names "\0" t) names))
+     (or (mapcar #'consult-jj-bookmark-name local-refs)
+         (let ((names (alist-get 'bookmarks record)))
+           (if (stringp names) (split-string names "\0" t) names)))
+     :local-refs local-refs
      :remote-refs
      (mapcar #'consult-jj-jj--bookmark-from-record (alist-get 'remote_refs record))
      :remote-bookmarks
@@ -1057,7 +1062,7 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :target-commit
      (and normal-target
           (consult-jj-jj--commit-from-record normal-target))
-     :conflicted-p conflicted
+     :conflicted-p (or conflicted (consp (cdr target)))
      :absent-p (not (seq-some #'identity target))
      :tracked-p (and (assq 'tracking_target record) t))))
 

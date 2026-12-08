@@ -72,8 +72,11 @@
     (define-key map (kbd "a") #'consult-jj-commit-abandon)
     (define-key map (kbd "D") #'consult-jj-commit-describe)
     (define-key map (kbd "u") #'consult-jj-commit-duplicate)
-    (define-key map (kbd "b") #'consult-jj-bookmark-set)
-    (define-key map (kbd "B k") #'consult-jj-bookmark-delete)
+    (define-key map (kbd "ba") #'consult-jj-bookmark-advance)
+    (define-key map (kbd "bb") #'consult-jj-bookmark-set)
+    (define-key map (kbd "bk") #'consult-jj-bookmark-delete)
+    (define-key map (kbd "bm") #'consult-jj-bookmark-move)
+    (define-key map (kbd "bp") #'consult-jj-bookmark-push)
     (define-key map (kbd "p") #'consult-jj-git-push)
     (define-key map (kbd "N") #'consult-jj-new-dwim)
     (define-key map (kbd "n") #'consult-jj-new)
@@ -355,7 +358,7 @@
     (consult-jj-commit-revert . consult-jj-embark--commit-targets)
     (consult-jj-commit-describe . consult-jj-embark--commit-target)
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
-    (consult-jj-bookmark-move . consult-jj-embark--bookmark-move-source)
+    (consult-jj-bookmark-move . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-push . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-set . consult-jj-embark--bookmark-or-commit-target)
@@ -994,44 +997,29 @@ Pass the adapted target set through ARGS to RUN."
                                            (get-text-property 0 'consult-jj-history-index row))))))
       (apply run (plist-put args :action (lambda (_) (apply action entries)))))))
 
-(cl-defun consult-jj-embark--bookmark-move-source
-    (&rest args &key run target &allow-other-keys)
-  "Run bookmark move with the structured bookmark carried by TARGET."
-  (apply run
-         (plist-put
-          (copy-sequence args)
-          :candidates
-          (or (get-text-property 0 'consult-jj-bookmark target)
-              (user-error
-               "consult-jj: Embark target does not carry a bookmark")))))
+(defun consult-jj-embark--carried-bookmark-or-commit (row)
+  "Return the bookmark or commit selected by ROW."
+  (or (get-text-property 0 'consult-jj-bookmark row)
+      (consult-jj-embark--carried-commit row)
+      (user-error "Select a bookmark or commit")))
 
 (cl-defun consult-jj-embark--bookmark-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run a bookmark action with structured bookmark CANDIDATES."
-  (apply run
-         (plist-put
-          (copy-sequence args)
-          :candidates
-          (mapcar
-           (lambda (candidate)
-             (or (get-text-property 0 'consult-jj-bookmark candidate)
-                 (user-error
-                  "consult-jj: Embark target does not carry a bookmark")))
-           (or candidates (list target))))))
+  "Run a bookmark action on the selected bookmarks or commits."
+  (let ((enable-recursive-minibuffers t))
+    (apply run (plist-put args :candidates
+                          (mapcar #'consult-jj-embark--carried-bookmark-or-commit
+                                  (or candidates (list target)))))))
 
 (cl-defun consult-jj-embark--bookmark-or-commit-target
     (&rest args &key run target candidates &allow-other-keys)
   "Run a bookmark action with the structured bookmark or commit at TARGET."
   (when (cdr candidates)
     (user-error "Select one bookmark or commit"))
-  (setq target (or (car candidates) target))
-  (apply run
-         (plist-put
-          (copy-sequence args)
-          :candidates
-          (or (get-text-property 0 'consult-jj-bookmark target)
-              (consult-jj-embark--carried-commit target)
-              (user-error "Select a bookmark or commit")))))
+  (let ((enable-recursive-minibuffers t))
+    (apply run (plist-put args :candidates
+                          (consult-jj-embark--carried-bookmark-or-commit
+                           (or (car candidates) target))))))
 
 (defun consult-jj-embark--carried-commit (candidate)
   "Return the structured Commit carried by CANDIDATE."

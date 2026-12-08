@@ -11,6 +11,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'json)
 (require 'consult)
 (require 'consult-jj-bookmark)
 (require 'consult-jj-log)
@@ -208,10 +209,15 @@ candidates identify the exact selected commit version."
   (cond
    ((stringp revision) revision)
    ((consult-jj-bookmark-p revision)
-    (let ((name (consult-jj-bookmark-revision revision)))
-      (if (stringp name)
-          name
-        (user-error "Bookmark does not carry a revision: %S" revision))))
+    (let ((label (consult-jj-bookmark-revision revision))
+          (name (consult-jj-bookmark-name revision))
+          (remote (consult-jj-bookmark-remote revision)))
+      (unless (stringp label)
+        (user-error "Bookmark does not carry a revision: %S" revision))
+      ;; A custom collector can supply its own revset instead of a display name.
+      (if (equal label (if remote (concat name "@" remote) name))
+          (concat (json-encode-string name) (and remote (concat "@" (json-encode-string remote))))
+        label)))
    ((consult-jj-tag-p revision)
     (let ((name (consult-jj-tag-revision revision)))
       (if (stringp name)
