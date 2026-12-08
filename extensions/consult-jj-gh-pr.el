@@ -96,7 +96,7 @@ When PROMPT is non-nil, read the branch directly from GitHub."
      repository(owner: $owner, name: $repo) {
        ref(qualifiedName: $ref) {
          associatedPullRequests(states: [$state], first: 100, after: $endCursor) {
-           nodes { number title state baseRefName repository { nameWithOwner } }
+           nodes { number title state isDraft baseRefName repository { nameWithOwner } }
            pageInfo { hasNextPage endCursor }
          }
        }
@@ -110,7 +110,8 @@ When PROMPT is non-nil, read the branch directly from GitHub."
         (number (number-to-string (alist-get 'number pr))))
     (propertize (format "%s#%s  %s  (into %s)" base number
                         (alist-get 'title pr) (alist-get 'baseRefName pr))
-                :repo base :baserepo base :number number :state (alist-get 'state pr) :type "pr")))
+                :repo base :baserepo base :number number :state (alist-get 'state pr) :type "pr"
+                :draft (eq t (alist-get 'isDraft pr)))))
 
 (defun consult-jj-gh-pr--read-pr (state prompt)
   "Select a PR in STATE for the detected head.
@@ -178,6 +179,33 @@ See `consult-jj-gh-pr-latest-bookmark-function'."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "CLOSED" prompt)))
     (consult-gh-pr-reopen pr)))
+
+;;;###autoload
+(defun consult-jj-pr-mark-ready (&optional prompt)
+  "Mark the bookmark's open PR ready for review.
+With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (consult-gh-pr-mark-ready (consult-jj-gh-pr--read-pr "OPEN" prompt)))
+
+;;;###autoload
+(defun consult-jj-pr-mark-draft (&optional prompt)
+  "Mark the bookmark's open PR as a draft.
+With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (consult-gh-pr-mark-draft (consult-jj-gh-pr--read-pr "OPEN" prompt)))
+
+;;;###autoload
+(defun consult-jj-pr-toggle-draft (&optional prompt)
+  "Toggle draft status for the bookmark's open PR.
+With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
+    (if (get-text-property 0 :draft pr)
+        (consult-gh-pr-mark-ready pr)
+      (consult-gh-pr-mark-draft pr))))
 
 (provide 'consult-jj-gh-pr)
 ;;; consult-jj-gh-pr.el ends here

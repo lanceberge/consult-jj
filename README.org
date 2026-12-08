@@ -198,8 +198,8 @@ This signals to diff-hl to update your diff-hl gutter when =consult-jj= operatio
 =consult-gh= is a very good package for minibuffer-driven interactions with the =gh= (GitHub) cli.
 
 =consult-jj= provides an optional extension to enable you to more easily create PRs by detecting
-the latest bookmark in your commit stack. For the =pr-create=, =pr-edit=, =pr-reopen=, and =pr-close=, commands,
-run with a prefix argument to instead prompt for the bookmark name.
+the latest bookmark in your commit stack. Run =consult-jj-gh-pr= commands with a prefix argument to instead
+prompt for the bookmark name.
 
 Install [[https://github.com/armindarvish/consult-gh][consult-gh]], authenticate the GitHub CLI with =gh auth login=, and
 make sure the package's =extensions/= directory is on your load path. For example:
@@ -210,7 +210,10 @@ make sure the package's =extensions/= directory is on your load path. For exampl
   :bind (("C-c jpc" . consult-jj-gh-pr-create)
          ("C-c jpe" . consult-jj-gh-pr-edit)
          ("C-c jpk" . consult-jj-gh-pr-close)
-         ("C-c jpr" . consult-jj-gh-pr-reopen)))
+         ("C-c jpr" . consult-jj-gh-pr-reopen)
+         ("C-c jpR" . consult-jj-pr-mark-ready)
+         ("C-c jpd" . consult-jj-pr-mark-draft)
+         ("C-c jpt" . consult-jj-pr-toggle-draft)))
 #+END_SRC
 
 * Usage
