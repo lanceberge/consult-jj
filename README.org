@@ -228,6 +228,8 @@ Alternatively, because the current working copy is already a commit, you may jus
 
 ** Squashing Changes
 
+Run =M-x consult-jj-squash= to squash the working copy's modified hunks into its parent (=@-=). Use =C-u M-x consult-jj-squash= to choose the destination commit.
+
 If you want to squash a set of changes in your current working copy into a commit -- you could do this in two ways:
 1. call either =consult-jj-modified-hunks= or =consult-jj-modified-files=, select the hunks you want using =embark-select=,
    calling =embark-act-all=, then hit =S= to squash and pick a commit
@@ -372,7 +374,7 @@ After a successful clone, the command runs =consult-jj-git-clone-command= from t
 
 Run =consult-jj-revset= and type a jj expression such as =@ | @-=.
 
-From any commit or revision prompt, press =C-c C-r= to choose by revset. For example, if you want to squash to a commit, referenced by revset, run =consult-jj-squash=, then hit =C-c C-r= and input the revset you'd like to find the commit you want to squash to.
+From any commit or revision prompt, press =C-c C-r= to choose by revset. For example, run =C-u M-x consult-jj-squash=, press =C-c C-r=, and enter a revset to find the destination commit.
 
 ** Narrowing
 

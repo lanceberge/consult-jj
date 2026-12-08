@@ -1230,20 +1230,34 @@ Interactively, restore all modified hunks in the current project."
          (consult-jj--restore-targets targets kind source-rev root t)))))
   nil)
 
+(defun consult-jj--read-squash-destination (root suggested)
+  "Read a destination commit in ROOT, offering SUGGESTED as the default."
+  (let* ((default-directory root)
+         (commits (funcall consult-jj-log-function root 'default))
+         (id (when suggested
+               (consult-jj-jj--resolve-single-revision (consult-jj--commit-id suggested) root t)))
+         (default (and id (cl-find id commits :key #'consult-jj-commit-commit-id :test #'equal))))
+    (when (and id (null default))
+      (setq default (car (consult-jj-collect-commits root id)))
+      (when default (push default commits)))
+    (consult-jj-read-commit commits "Squash destination: " default)))
+
 ;;;###autoload
 (cl-defun consult-jj-squash
     (targets &key destination source-rev root)
-  "Squash modified-file or modified-hunk TARGETS into DESTINATION in Jujutsu.
+  "Squash modified-file or modified-hunk TARGETS into a destination commit.
+Interactively, squash all modified hunks in the working copy into its parent
+(`@-').  With a prefix argument, prompt for the destination commit.
+From Lisp, always prompt.  An optional DESTINATION revset supplies the
+default commit for the prompt.
 SOURCE-REV names the commit that owns the selected changes and defaults to
-`@'.  DESTINATION is a separate Jujutsu revset; when it is nil, read it from
-the repository log.  ROOT defaults through `consult-jj--root'.
+`@'.  ROOT defaults through `consult-jj--root'.
 If the selected destination has been rewritten, follow its unique visible successor.
 `consult-jj-squash-immutable-policy' controls rewrites when either commit is
 immutable."
   (interactive
    (let ((root (consult-jj--root)))
-     (list (consult-jj-collect-hunks root)
-           :destination nil :source-rev "@" :root root)))
+     (list (consult-jj-collect-hunks root) :root root)))
   (when (null targets)
     (user-error "consult-jj: Squash requires at least one target"))
   (unless (memq consult-jj-squash-immutable-policy '(prompt ignore refuse))
@@ -1255,12 +1269,9 @@ immutable."
           (file-name-as-directory
            (expand-file-name (or root (consult-jj--root)))))
     (setq destination
-          (or destination
-              (let ((default-directory root))
-                (when-let* ((selected
-                             (consult-jj-read-commit
-                              (funcall consult-jj-log-function root 'default))))
-                  (consult-jj--commit-id selected)))))
+          (if (and (called-interactively-p 'any) (null current-prefix-arg))
+              "@-"
+            (consult-jj--read-squash-destination root destination)))
     (when destination
       (let ((consult-jj--commit-modified-root root)
             (destination-id (consult-jj-jj--resolve-single-revision
