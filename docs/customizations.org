@@ -14,3 +14,23 @@ For hunk & commit previews, the default ='diff= option shows the diff of hunks/c
 ** Squashing immutable commits
 
 Customize =consult-jj-squash-immutable-policy= to =ask= (the default), =ignore=, or =refuse=.
+
+** GitHub pull requests with the =consult-jj-gh-pr= extension
+
+Modify =consult-jj-gh-pr-title-function= if you want to optionally pre-fill a PR
+title message. For example, if you want to use the first line of the oldest commit message
+of the bookmark, use:
+
+#+BEGIN_SRC emacs-lisp
+(setq consult-jj-gh-pr-title-function #'consult-jj-gh-title-function-use-commit-message)
+#+END_SRC
+
+With no PR body or template text, =consult-gh= asks whether to fill the body
+from commits. This setting fills it automatically.
+
+#+BEGIN_SRC emacs-lisp
+(setq consult-gh-pr-create-confirm-fill nil)
+#+END_SRC
+
+=consult-jj= by default detects the latest bookmark in your commit stack to be the default
+bookmark to create a PR on. If you prefer different semantics, modify ==consult-jj-gh-pr-latest-bookmark-function==.

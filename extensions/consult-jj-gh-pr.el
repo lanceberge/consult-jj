@@ -1,0 +1,173 @@
+;;; consult-jj-gh-pr.el --- GitHub pull requests from jj bookmarks -*- lexical-binding: t; -*-
+
+;; Package-Requires: ((emacs "29.4") (consult-jj "0.1.0") (consult-gh "3.0"))
+;; Keywords: vc, tools
+
+;;; Commentary:
+
+;; Use a Jujutsu bookmark as the head branch for consult-gh PR commands.
+
+;;; Code:
+
+(require 'consult-jj)
+(require 'json)
+(require 'map)
+(require 'consult-gh)
+
+(defgroup consult-jj-gh-pr nil
+  "GitHub pull requests from Jujutsu bookmarks."
+  :group 'consult-jj)
+
+(defcustom consult-jj-gh-pr-latest-bookmark-function
+  #'consult-jj-gh-pr--latest-bookmarks
+  "Function called with the workspace root to find candidate head branches.
+Return a list of local bookmark names, or nil to read a GitHub branch.
+The default prefers bookmarks on @, then bookmarks on any parent of @."
+  :type 'function)
+
+(defcustom consult-jj-gh-pr-title-function nil
+  "Optional function to suggest a title for a new pull request.
+It receives the workspace root and selected head branch, and returns a
+title string or nil.  With nil, leave the title to consult-gh."
+  :type '(choice (const :tag "Let consult-gh handle the title" nil)
+                 (const :tag "First line of the oldest commit up to @-"
+                        consult-jj-gh-title-function-use-commit-message)
+                 function))
+
+(defun consult-jj-gh-title-function-use-commit-message (root _branch)
+  "Return the first description line from the oldest commit in trunk()..@-.
+Run jj in ROOT.  Return nil when no title is available."
+  (when-let* ((output (condition-case nil
+                          (consult-jj-jj--run
+                           root "--ignore-working-copy" "log" "--quiet" "--no-graph"
+                           "-r" "roots(trunk()..@-)" "-n" "1" "-T" "description.first_line()")
+                        (user-error nil)))
+              (title (string-trim output))
+              ((not (string-empty-p title))))
+    title))
+
+(defun consult-jj-gh-pr--latest-bookmarks (root)
+  "Return bookmarks on @ in ROOT, falling back to those on its parents."
+  (let ((commits (consult-jj-collect-commits root "@ | @-")))
+    (or (when-let* ((current (seq-find #'consult-jj-commit-current-p commits)))
+          (consult-jj-commit-bookmarks current))
+        (seq-mapcat #'consult-jj-commit-bookmarks
+                    (seq-filter #'consult-jj-commit-parent-p commits)))))
+
+(defun consult-jj-gh-pr--read-head (root prompt)
+  "Return the GitHub repository and head branch for ROOT.
+When PROMPT is non-nil, read the branch directly from GitHub."
+  (require 'consult-gh)
+  (let* ((default-directory root)
+         (repo (or (consult-gh--get-repo-from-directory)
+                   (when-let* ((choice (consult-gh-search-repos
+                                        nil t "Select GitHub head repository: ")))
+                     (get-text-property 0 :repo choice))
+                   (user-error "No GitHub head repository selected")))
+         (bookmarks (unless prompt
+                      (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function
+                                         root))))
+         (branch (pcase bookmarks
+                   ('nil (consult-gh--read-branch repo nil "Head branch: " t))
+                   (`(,only) only)
+                   (_ (completing-read "Head bookmark: " bookmarks nil t)))))
+    (when (string-empty-p (or branch ""))
+      (user-error "No head branch selected"))
+    (list repo (substring-no-properties branch))))
+
+(defun consult-jj-gh-pr--root ()
+  "Return the root of the current Jujutsu workspace."
+  (or (locate-dominating-file default-directory ".jj")
+      (user-error "Not in a Jujutsu workspace")))
+
+(defconst consult-jj-gh-pr--query
+  "query($owner: String!, $repo: String!, $ref: String!,
+         $state: PullRequestState!, $endCursor: String) {
+     repository(owner: $owner, name: $repo) {
+       ref(qualifiedName: $ref) {
+         associatedPullRequests(states: [$state], first: 100, after: $endCursor) {
+           nodes { number title state baseRefName repository { nameWithOwner } }
+           pageInfo { hasNextPage endCursor }
+         }
+       }
+     }
+   }"
+  "Query PRs by state, head repository, and head branch.")
+
+(defun consult-jj-gh-pr--candidate (pr)
+  "Make a consult-gh pull request candidate from GitHub record PR."
+  (let ((base (map-nested-elt pr '(repository nameWithOwner)))
+        (number (number-to-string (alist-get 'number pr))))
+    (propertize (format "%s#%s  %s  (into %s)" base number
+                        (alist-get 'title pr) (alist-get 'baseRefName pr))
+                :repo base :baserepo base :number number :state (alist-get 'state pr) :type "pr")))
+
+(defun consult-jj-gh-pr--read-pr (state prompt)
+  "Select a PR in STATE for the detected head.
+When PROMPT is non-nil, read the head branch from GitHub."
+  (pcase-let* ((default-directory (consult-jj-gh-pr--root))
+               (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
+               (`(,owner ,name) (split-string repo "/"))
+               (`(,status ,output)
+                (consult-gh--call-process
+                 "api" "graphql" "--paginate" "--slurp"
+                 "-f" (concat "query=" consult-jj-gh-pr--query)
+                 "-f" (concat "owner=" owner) "-f" (concat "repo=" name)
+                 "-f" (concat "ref=refs/heads/" branch) "-f" (concat "state=" state))))
+    (unless (equal status 0)
+      (user-error "Could not list pull requests for %s:%s: %s"
+                  repo branch (string-trim output)))
+    (let* ((pages (json-parse-string output :object-type 'alist :array-type 'list
+                                     :null-object nil))
+           (prs (cl-loop for page in pages
+                         append (map-nested-elt
+                                 page '(data repository ref associatedPullRequests nodes)))))
+      (pcase (mapcar #'consult-jj-gh-pr--candidate prs)
+        ('nil (user-error "No %s pull request from %s:%s" (downcase state) repo branch))
+        (`(,only) only)
+        (choices (or (consult--read choices :prompt (format "%s pull request: " (capitalize state))
+                                    :require-match t
+                                    :lookup #'consult--lookup-member)
+                     (user-error "No pull request selected")))))))
+
+;;;###autoload
+(defun consult-jj-gh-pr-create (&optional prompt)
+  "Create a GitHub PR from a bookmark.  With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function' and
+`consult-jj-gh-pr-title-function'."
+  (interactive "P")
+  (pcase-let* ((default-directory (consult-jj-gh-pr--root))
+               (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
+               (title (when consult-jj-gh-pr-title-function
+                        (funcall consult-jj-gh-pr-title-function default-directory branch))))
+    (consult-gh-pr-create repo title nil nil repo branch)))
+
+;;;###autoload
+(defun consult-jj-gh-pr-edit (&optional prompt)
+  "Edit the open PR for a bookmark.  With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
+    ;; consult-gh edits the displayed PR when invoked in a PR view buffer.
+    (if (bound-and-true-p consult-gh-pr-view-mode)
+        (with-temp-buffer (consult-gh-pr-edit pr))
+      (consult-gh-pr-edit pr))))
+
+;;;###autoload
+(defun consult-jj-gh-pr-close (&optional prompt)
+  "Close the open PR for a bookmark.  With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
+    (consult-gh-pr-close pr)))
+
+;;;###autoload
+(defun consult-jj-gh-pr-reopen (&optional prompt)
+  "Reopen a closed PR for a bookmark.  With prefix PROMPT, read a head branch.
+See `consult-jj-gh-pr-latest-bookmark-function'."
+  (interactive "P")
+  (let ((pr (consult-jj-gh-pr--read-pr "CLOSED" prompt)))
+    (consult-gh-pr-reopen pr)))
+
+(provide 'consult-jj-gh-pr)
+;;; consult-jj-gh-pr.el ends here
