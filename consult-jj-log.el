@@ -65,12 +65,14 @@ returns a list of `consult-jj-commit' objects."
   :group 'consult-jj)
 
 (defcustom consult-jj-log-revsets
-  '(default
-    "present(@) | ancestors(immutable_heads().., 10) | trunk()"
-    "present(@) | ancestors(immutable_heads().., 50) | trunk()"
-    "present(@) | ancestors(immutable_heads().., 100) | trunk()"
+  '("present(@) | latest(ancestors(immutable_heads().., 2), 50) | trunk()"
+    "present(@) | latest(ancestors(immutable_heads().., 10), 100) | trunk()"
+    "present(@) | latest(ancestors(immutable_heads().., 50), 200) | trunk()"
+    "present(@) | latest(ancestors(immutable_heads().., 100), 500) | trunk()"
     "all()")
   "Ordered revset tiers used when selecting commits.
+Expand to the next tier in a `consult-jj-log' minibuffer using M-+,
+retract using M--.
 The `default' entry uses Jujutsu's configured `revsets.log'.
 String entries are passed as explicit revsets.  Entries
 should be ordered from narrowest to broadest."
@@ -265,7 +267,7 @@ start at the invoking buffer's line and column when possible."
 (defconst consult-jj-log--narrow
   '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
            (?d . "Divergent") (?t . "Tagged"))
-    :predicate consult-jj-log--narrow-p)
+          :predicate consult-jj-log--narrow-p)
   "Consult narrowing for commit candidates.")
 
 (defun consult-jj-read-commit (commits &optional prompt default revset)
