@@ -342,6 +342,14 @@ From a commit, bookmark, or tag via =consult-jj-log= or =consult-jj-revision=, u
 To restore several files together, mark them with =embark-select= and use =embark-act-all= followed by =r=.
 You can also run =consult-jj-restore-file-from-revision= directly and choose a revision, then a file.
 
+** Restoring Files or Hunks in a Revision
+
+You can restore diffs in your working copy or historical commits. This is effectively
+modifying that commit such that it no longer includes a certain diff.
+
+Run =consult-jj-log=, act on a commit, then hit =f= or =h= to view files or hunks. Then, act on those files or hunks
+and hit =r= to restore them.
+
 ** Interacting With the Op Log
 
 Run =consult-jj-op-log= to preview each operation's description and diff.
