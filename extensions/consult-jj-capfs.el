@@ -2,7 +2,7 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0"))
+;; Package-Requires: ((emacs "29.1") (consult "2.0"))
 
 ;;; Commentary:
 

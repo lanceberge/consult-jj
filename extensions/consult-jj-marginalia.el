@@ -2,7 +2,7 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (marginalia "1.0"))
+;; Package-Requires: ((emacs "29.1") (marginalia "1.0"))
 ;; Version: 0.1.0
 
 ;;; Commentary:
@@ -36,7 +36,7 @@ candidate.  It returns one styled string, or nil to omit the field."
 
 (defcustom consult-jj-marginalia-conflicted-file-annotations
   '(consult-jj-conflict-file-state consult-jj-conflict-file-count
-    consult-jj-conflict-file-sides consult-jj-conflict-file-details)
+                                   consult-jj-conflict-file-sides consult-jj-conflict-file-details)
   "Ordered field functions used to annotate conflicted-file candidates.
 Each function receives a `consult-jj-conflicted-file' object and the
 original candidate.  Return a string, or nil to omit the field."

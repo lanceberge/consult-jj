@@ -3,7 +3,7 @@
 ;; Author: Lance Bergeron
 ;; URL: https://github.com/lanceberge/consult-jj
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (consult "2.0") (transient "0.3.0"))
+;; Package-Requires: ((emacs "29.1") (consult "2.0") (transient "0.3.0"))
 ;; Version: 0.1.0
 
 ;;; Commentary:

@@ -2,7 +2,7 @@
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "28.1") (embark "1.0"))
+;; Package-Requires: ((emacs "29.1") (embark "1.0"))
 ;; Version: 0.1.0
 
 ;;; Commentary:
@@ -393,7 +393,7 @@
 
 (defconst consult-jj-embark--diff-categories
   '(consult-jj-diff-file consult-jj-diff-hunk consult-jj-modified-file consult-jj-modified-hunk
-    consult-jj-conflicted-file consult-jj-conflicted-hunk consult-jj-operation-file)
+                         consult-jj-conflicted-file consult-jj-conflicted-hunk consult-jj-operation-file)
   "Completion categories exported as multi-file patches.")
 
 (defvar consult-jj-embark--installed-exporters nil)
@@ -931,7 +931,7 @@ On minibuffer exit, use its most recent pending panel."
     (&rest args &key run type target &allow-other-keys)
   "Pass the structured operation or evolution entry carried by TARGET."
   (apply run (plist-put args :target (or (get-text-property 0 type target)
-                                        (user-error "Missing %s target" type)))))
+                                         (user-error "Missing %s target" type)))))
 
 (cl-defun consult-jj-embark--workspace-target
     (&rest args &key run target &allow-other-keys)
@@ -985,7 +985,7 @@ Pass the adapted target set through ARGS to RUN."
                                     (or target (car candidates)))))
     (apply #'consult-jj-embark--history-diff-targets
            (plist-put args :action (lambda (from &optional to)
-                                    (funcall action from to history))))))
+                                     (funcall action from to history))))))
 
 (cl-defun consult-jj-embark--history-diff-targets
     (&rest args &key run action type candidates target &allow-other-keys)
