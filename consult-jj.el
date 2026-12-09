@@ -272,6 +272,45 @@ destination to Jujutsu configuration."
   nil)
 
 ;;;###autoload
+(defun consult-jj-bookmark-fetch (&optional targets)
+  "Fetch the selected bookmarks from their remotes.
+TARGETS may be a bookmark, a list of bookmarks, or one commit.  Choose
+among the commit's bookmarks when it has several.  With no attached
+bookmark or no target, prompt for a repository bookmark.
+Local bookmarks use Jujutsu's configured fetch remotes.
+Uses `consult-jj-bookmark-function' and `consult-jj-git-remote-modified-hook'."
+  (interactive)
+  (let* ((root (consult-jj--root))
+         (default-directory root)
+         (enable-recursive-minibuffers t)
+         (prompt "Fetch bookmark: ")
+         (selected (if (consult-jj-commit-p targets)
+                       (consult-jj-bookmark--choose-attached targets prompt)
+                     targets))
+         (bookmarks (ensure-list
+                     (or selected
+                         (consult-jj-read-bookmark
+                          (or (consult-jj-bookmark--collect root)
+                              (user-error "No Jujutsu bookmarks found"))
+                          prompt))))
+         fetched)
+    (dolist (bookmark bookmarks)
+      (unless (consult-jj-bookmark-p bookmark)
+        (user-error "Select one commit or a set of bookmarks"))
+      (when (equal (consult-jj-bookmark-remote bookmark) "git")
+        (user-error "%s is a local Git ref" (consult-jj-bookmark-revision bookmark))))
+    (unwind-protect
+        (pcase-dolist (`(,remote . ,refs) (seq-group-by #'consult-jj-bookmark-remote bookmarks))
+          (let ((names (delete-dups (mapcar #'consult-jj-bookmark-name refs))))
+            (apply #'consult-jj-jj--run root "git" "fetch"
+                   (append (when remote (list "--remote" (consult-jj-jj--exact-pattern remote)))
+                           (cl-loop for name in names
+                                    append (list "--branch" (consult-jj-jj--exact-pattern name)))))
+            (setq fetched t)))
+      (when fetched (consult-jj-git-remote--changed root)))
+    (when fetched (message "Fetched selected bookmarks"))))
+
+;;;###autoload
 (defun consult-jj-bookmark-push (&optional targets)
   "Push local bookmarks from TARGETS to Jujutsu's default push remote.
 Accept commits, local bookmarks, or a list of them.  With no TARGETS,

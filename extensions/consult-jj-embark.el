@@ -74,6 +74,7 @@
     (define-key map (kbd "u") #'consult-jj-commit-duplicate)
     (define-key map (kbd "ba") #'consult-jj-bookmark-advance)
     (define-key map (kbd "bb") #'consult-jj-bookmark-set)
+    (define-key map (kbd "bf") #'consult-jj-bookmark-fetch)
     (define-key map (kbd "bk") #'consult-jj-bookmark-delete)
     (define-key map (kbd "bm") #'consult-jj-bookmark-move)
     (define-key map (kbd "bp") #'consult-jj-bookmark-push)
@@ -121,6 +122,7 @@
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
     (define-key map (kbd "b") #'consult-jj-bookmark-set)
+    (define-key map (kbd "f") #'consult-jj-bookmark-fetch)
     (define-key map (kbd "k") #'consult-jj-bookmark-delete)
     (define-key map (kbd "m") #'consult-jj-bookmark-move)
     (define-key map (kbd "p") #'consult-jj-bookmark-push)
@@ -287,6 +289,7 @@
     consult-jj-commit-squash
     consult-jj-bookmark-move
     consult-jj-bookmark-advance
+    consult-jj-bookmark-fetch
     consult-jj-bookmark-push
     consult-jj-bookmark-set
     consult-jj-bookmark-delete
@@ -360,6 +363,7 @@
     (consult-jj-commit-duplicate . consult-jj-embark--commit-target)
     (consult-jj-bookmark-move . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-bookmark-advance . consult-jj-embark--bookmark-targets)
+    (consult-jj-bookmark-fetch . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-push . consult-jj-embark--bookmark-targets)
     (consult-jj-bookmark-set . consult-jj-embark--bookmark-or-commit-target)
     (consult-jj-bookmark-delete . consult-jj-embark--bookmark-or-commit-target)
@@ -1005,11 +1009,11 @@ Pass the adapted target set through ARGS to RUN."
 
 (cl-defun consult-jj-embark--bookmark-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run a bookmark action on the selected bookmarks or commits."
+  "Pass a single TARGET directly, or all act-all CANDIDATES as a list."
   (let ((enable-recursive-minibuffers t))
     (apply run (plist-put args :candidates
-                          (mapcar #'consult-jj-embark--carried-bookmark-or-commit
-                                  (or candidates (list target)))))))
+                          (if target (consult-jj-embark--carried-bookmark-or-commit target)
+                            (mapcar #'consult-jj-embark--carried-bookmark-or-commit candidates))))))
 
 (cl-defun consult-jj-embark--bookmark-or-commit-target
     (&rest args &key run target candidates &allow-other-keys)
