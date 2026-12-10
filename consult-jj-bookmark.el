@@ -1,20 +1,21 @@
-;;; consult-jj-bookmark.el --- Bookmark model for consult-jj -*- lexical-binding: t; -*-
+;;; consult-jj-bookmark.el --- Bookmark model and readers for consult-jj -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron
 ;; Keywords: vc, tools, convenience
 
 ;;; Commentary:
 
-;; Establish a struct for local and remote Jujutsu bookmarks.
+;; Represent local and remote Jujutsu bookmarks and read them with Consult.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'consult)
 (require 'consult-jj-commit)
+(require 'consult-jj-session)
 
-(declare-function consult-jj-read-bookmark "consult-jj")
-(declare-function consult-jj-collect-bookmarks "consult-jj-jj")
+(autoload 'consult-jj-collect-bookmarks "consult-jj-jj")
+(autoload 'consult-jj-jj--bookmark-stack-commit-ids "consult-jj-jj")
 
 (cl-defstruct (consult-jj-bookmark
                (:constructor consult-jj-bookmark-create)
@@ -128,6 +129,44 @@ Return nil when there are no attached bookmarks."
                       bookmark (if (= 1 (gethash revision counts)) revision
                                  (concat revision (consult--tofu-encode index)))))))
 
+(defun consult-jj-bookmark--target-id (bookmark)
+  "Return BOOKMARK's single target commit ID when known."
+  (or (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+        (consult-jj-commit-commit-id commit))
+      (pcase (consult-jj-bookmark-target bookmark)
+        (`(,id) id))))
+
+(defun consult-jj-bookmark--stack-first (candidates root)
+  "Order labeled bookmark CANDIDATES by their target on the stack in ROOT.
+Preserve input order for bookmarks on the same commit and outside the stack."
+  (if-let* (((cdr candidates))
+            (ids (condition-case nil
+                     (consult-jj-jj--bookmark-stack-commit-ids root)
+                   ((user-error file-missing) nil))))
+      (let ((ranks (make-hash-table :test #'equal)))
+        (cl-loop for id in ids for rank from 0 do (puthash id rank ranks))
+        (seq-sort-by
+         (lambda (candidate)
+           (let ((bookmark (get-text-property 0 'consult-jj-bookmark candidate)))
+             (gethash (consult-jj-bookmark--target-id bookmark) ranks most-positive-fixnum)))
+         #'< candidates))
+    candidates))
+
+(defun consult-jj-bookmark--default-candidate (default candidates)
+  "Find the candidate for DEFAULT in CANDIDATES, or nil."
+  (when default
+    (let ((name (consult-jj-bookmark-name default))
+          (remote (consult-jj-bookmark-remote default))
+          (revision (consult-jj-bookmark-revision default)))
+      (seq-find
+       (lambda (candidate)
+         (let ((bookmark (get-text-property 0 'consult-jj-bookmark candidate)))
+           (and (equal revision (consult-jj-bookmark-revision bookmark))
+                (or (null name)
+                    (and (equal name (consult-jj-bookmark-name bookmark))
+                         (equal remote (consult-jj-bookmark-remote bookmark)))))))
+       candidates))))
+
 (defun consult-jj-bookmark--prompt (candidates prompt &rest options)
   "Read from bookmark CANDIDATES with PROMPT and Consult OPTIONS."
   (apply #'consult--read candidates
@@ -137,23 +176,71 @@ Return nil when there are no attached bookmarks."
          :history '(:input consult--line-history)
          options))
 
+(defun consult-jj--collect-session-bookmarks (root _tier _source-rev)
+  "Collect structured bookmarks under ROOT for a live session."
+  (consult-jj-bookmark--collect root))
+
+(defun consult-jj--present-session-bookmarks (bookmarks root)
+  "Present structured BOOKMARKS as completion candidates in stack order in ROOT."
+  ;; Give duplicate labels their suffixes before a change of stack can reorder them.
+  (consult-jj-bookmark--stack-first (consult-jj--bookmark-candidates bookmarks) root))
+
+(consult-jj--register-candidate-session-adapter
+ 'bookmark
+ #'consult-jj--collect-session-bookmarks
+ #'consult-jj--present-session-bookmarks)
+
+(defun consult-jj-read-bookmark (bookmarks &optional prompt default)
+  "Read and return one structured bookmark from BOOKMARKS, or nil.
+PROMPT defaults to `Jujutsu bookmarks: '.  DEFAULT, when non-nil, is the
+bookmark offered as the default candidate."
+  (consult-jj--read-bookmark bookmarks prompt nil default))
+
+(defun consult-jj--read-bookmark
+    (bookmarks prompt &optional live-root default remote)
+  "Read one of BOOKMARKS using PROMPT, or return nil.
+With LIVE-ROOT, refresh the list there.  With REMOTE, only include bookmarks
+from that remote when refreshing.
+DEFAULT, when non-nil, is the bookmark offered as the default candidate."
+  (when-let* ((candidates (consult-jj--present-session-bookmarks
+                           bookmarks (or live-root default-directory))))
+    (consult-jj-bookmark--prompt
+     (if live-root
+         (consult-jj--live-candidate-collection
+          candidates live-root 'bookmark nil nil
+          (when remote
+            (lambda (fresh root)
+              (consult-jj--present-session-bookmarks
+               (seq-filter (lambda (bookmark)
+                             (equal remote (consult-jj-bookmark-remote bookmark)))
+                           fresh)
+               root))))
+       candidates)
+     prompt
+     :require-match t
+     :lookup (apply-partially #'consult--lookup-prop 'consult-jj-bookmark)
+     :default (consult-jj-bookmark--default-candidate default candidates))))
+
 (defun consult-jj-read-bookmark-name (bookmarks prompt require-match &optional initial)
   "Read a local bookmark name from BOOKMARKS with PROMPT and editable INITIAL.
 When REQUIRE-MATCH is nil, also accept a new name.  Return plain text."
   (substring-no-properties
    (consult-jj-bookmark--prompt
-    (mapcar #'consult-jj--bookmark-candidate bookmarks) prompt
+    (consult-jj-bookmark--stack-first
+     (mapcar #'consult-jj--bookmark-candidate bookmarks) default-directory)
+    prompt
     :require-match require-match :initial initial)))
 
 (defun consult-jj-bookmark--choose-name (attached root prompt &optional allow-new initial)
   "Choose among ATTACHED names with PROMPT, or browse local bookmarks in ROOT.
 ALLOW-NEW permits a new name with INITIAL input in the fallback prompt."
-  (pcase attached
-    ('nil (let ((locals (consult-jj-bookmark--collect-local root)))
-            (unless (or locals allow-new) (user-error "No local bookmarks found"))
-            (consult-jj-read-bookmark-name locals prompt (not allow-new) initial)))
-    (`(,only) (consult-jj-bookmark-name only))
-    (_ (consult-jj-read-bookmark-name attached prompt t))))
+  (let ((default-directory root))
+    (pcase attached
+      ('nil (let ((locals (consult-jj-bookmark--collect-local root)))
+              (unless (or locals allow-new) (user-error "No local bookmarks found"))
+              (consult-jj-read-bookmark-name locals prompt (not allow-new) initial)))
+      (`(,only) (consult-jj-bookmark-name only))
+      (_ (consult-jj-read-bookmark-name attached prompt t)))))
 
 (defun consult-jj-bookmark--local-target-names (targets root prompt)
   "Resolve bookmark or commit TARGETS to distinct local names in ROOT.

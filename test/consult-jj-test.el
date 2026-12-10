@@ -6,6 +6,58 @@
 
 (defvar embark-around-action-hooks)
 
+(ert-deftest consult-jj-bookmark-duplicate-labels-survive-stack-reordering ()
+  (let* ((local (consult-jj-bookmark-create :name "topic@origin" :revision "topic@origin"
+                                            :target '("local-id")))
+         (remote (consult-jj-bookmark-create :name "topic" :remote "origin"
+                                             :revision "topic@origin" :target '("remote-id")))
+         (alias (consult-jj-bookmark-create :name "alias" :remote "origin" :revision "topic@origin"))
+         (other (consult-jj-bookmark-create :name "topic" :remote "origin" :revision "other"))
+         (bookmarks (list local remote alias other))
+         (stack '("local-id")))
+    (cl-letf (((symbol-function 'consult-jj-jj--bookmark-stack-commit-ids)
+               (lambda (_root) stack)))
+      (let ((saved (car (consult-jj--present-session-bookmarks bookmarks default-directory))))
+        (setq stack '("remote-id"))
+        (let ((fresh (consult-jj--present-session-bookmarks bookmarks default-directory)))
+          (should (eq remote (get-text-property 0 'consult-jj-bookmark (car fresh))))
+          (should (eq local (consult--lookup-prop 'consult-jj-bookmark saved fresh)))))
+      (dolist (default bookmarks)
+        (should (eq default (ert-simulate-keys (kbd "RET")
+                              (consult-jj-read-bookmark bookmarks nil default))))))))
+
+(ert-deftest consult-jj-bookmark-prompts-order-current-stack-first ()
+  (skip-unless (executable-find consult-jj-jj-executable))
+  (ert-with-temp-directory root
+    (let ((default-directory root)
+          (project-find-functions (list (lambda (_) (cons 'transient root)))))
+      (with-environment-variables (("JJ_CONFIG" null-device)
+                                   ("JJ_USER" "Test") ("JJ_EMAIL" "test@example.org"))
+        (cl-flet ((jj (&rest args) (apply #'consult-jj-jj--run root args)))
+          (jj "git" "init")
+          (jj "bookmark" "create" "b-base")
+          (jj "new" "-m" "Near bookmark")
+          (jj "bookmark" "create" "z-near")
+          (jj "new" "b-base" "-m" "Side branch")
+          (jj "bookmark" "create" "a-side")
+          (jj "new" "z-near" "-m" "Working copy"))
+        (dolist (command (list (lambda () (consult-jj-bookmark-set "@"))
+                               #'consult-jj-bookmark))
+          (should
+           (equal
+            (catch 'candidates
+              (minibuffer-with-setup-hook
+                  (lambda ()
+                    (add-hook 'pre-command-hook
+                              (lambda ()
+                                (when (eq this-command 'move-end-of-line)
+                                  (throw 'candidates
+                                         (all-completions "" minibuffer-completion-table
+                                                          minibuffer-completion-predicate))))
+                              nil t))
+                (ert-simulate-keys (kbd "C-e") (funcall command))))
+            '("z-near" "b-base" "a-side"))))))))
+
 (ert-deftest consult-jj-restore-file-from-revision-prompts-in-order ()
   (let ((consult-jj-commit-modified-hook nil)
         prompts)

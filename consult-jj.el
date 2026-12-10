@@ -320,6 +320,7 @@ Accept commits, local bookmarks, or a list of them.  With no TARGETS,
 prompt for one local bookmark."
   (interactive)
   (let* ((root (consult-jj--root))
+         (default-directory root)
          (names (consult-jj-bookmark--local-target-names
                  (or targets (consult-jj-read-bookmark (consult-jj-bookmark--collect-local root)
                                                        "Push bookmark: "))
@@ -425,48 +426,6 @@ Untrack those copies to preserve them through future pushes."
       (user-error "%s is already absent from the remote" revision))
     (when (y-or-n-p (format "Delete remote bookmark %s? " revision))
       (consult-jj-git--delete-remote-bookmark bookmark root))))
-
-(defun consult-jj-read-bookmark (bookmarks &optional prompt default)
-  "Read and return one structured bookmark from BOOKMARKS, or nil.
-PROMPT defaults to `Jujutsu bookmarks: '.  DEFAULT, when non-nil, is the
-bookmark offered as the default candidate."
-  (consult-jj--read-bookmark bookmarks prompt nil default))
-
-(defun consult-jj--read-bookmark
-    (bookmarks prompt &optional live-root default remote)
-  "Read one of BOOKMARKS using PROMPT, or return nil.
-With LIVE-ROOT, refresh the list there.  With REMOTE, only include bookmarks
-from that remote when refreshing.
-DEFAULT, when non-nil, is the bookmark offered as the default candidate."
-  (let* ((candidates (consult-jj--bookmark-candidates bookmarks))
-         (default-candidate
-          (and default
-               (cl-find-if
-                (lambda (candidate)
-                  (equal
-                   (consult-jj-bookmark-revision
-                    (get-text-property 0 'consult-jj-bookmark candidate))
-                   (consult-jj-bookmark-revision default)))
-                candidates))))
-    (when candidates
-      (consult-jj-bookmark--prompt
-       (if live-root
-           (consult-jj--live-candidate-collection
-            candidates live-root 'bookmark nil
-            #'consult-jj--collect-session-bookmarks
-            (if remote
-                (lambda (fresh root)
-                  (consult-jj--present-session-bookmarks
-                   (seq-filter (lambda (bookmark)
-                                 (equal remote (consult-jj-bookmark-remote bookmark)))
-                               fresh)
-                   root))
-              #'consult-jj--present-session-bookmarks))
-         candidates)
-       prompt
-       :require-match t
-       :lookup #'consult-jj--lookup-bookmark
-       :default default-candidate))))
 
 ;;;###autoload
 (defun consult-jj-commit-duplicate
@@ -1898,14 +1857,6 @@ The result is either `file' or `hunk'."
       (copy-sequence (consult-jj-modified-file-hunks file)))
     files)))
 
-(defun consult-jj--collect-session-bookmarks (root _tier _source-rev)
-  "Collect structured bookmarks under ROOT for a live session."
-  (consult-jj-bookmark--collect root))
-
-(defun consult-jj--present-session-bookmarks (bookmarks _root)
-  "Present structured BOOKMARKS as completion candidates."
-  (consult-jj--bookmark-candidates bookmarks))
-
 (consult-jj--register-candidate-session-adapter
  'modified-file
  #'consult-jj--collect-session-modified-files
@@ -1915,16 +1866,6 @@ The result is either `file' or `hunk'."
  'modified-hunk
  #'consult-jj--collect-session-modified-files
  #'consult-jj--present-session-hunks)
-
-(consult-jj--register-candidate-session-adapter
- 'bookmark
- #'consult-jj--collect-session-bookmarks
- #'consult-jj--present-session-bookmarks)
-
-(defun consult-jj--lookup-bookmark (selected candidates &rest _)
-  "Return the bookmark object for SELECTED from CANDIDATES."
-  (when-let* ((candidate (car (member selected candidates))))
-    (get-text-property 0 'consult-jj-bookmark candidate)))
 
 (defun consult-jj--modified-file-preview-state (groups root source-rev)
   "Return the configured modified-file preview state for GROUPS.

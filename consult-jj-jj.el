@@ -206,6 +206,15 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
     (run-hook-with-args 'consult-jj-bookmark-collected-hook bookmarks root)
     bookmarks))
 
+(defun consult-jj-jj--bookmark-stack-commit-ids (root)
+  "Return bookmarked ancestors of @ in ROOT, newest first in log order."
+  (split-string
+   (consult-jj-jj--stdout
+    root '("--ignore-working-copy" "log" "--no-graph" "--quiet"
+           "--revision" "::@ & (bookmarks() | remote_bookmarks())"
+           "--template" "commit_id ++ \"\\n\""))
+   "\n" t))
+
 (defun consult-jj-jj--collect-bookmark-working-copy-distances (bookmarks root)
   "Add working-copy distance metadata to BOOKMARKS collected in ROOT."
   (let ((counts (make-hash-table :test #'equal)))
