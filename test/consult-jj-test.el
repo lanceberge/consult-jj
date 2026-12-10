@@ -42,6 +42,9 @@
           (jj "bookmark" "create" "a-side")
           (jj "new" "z-near" "-m" "Working copy"))
         (dolist (command (list (lambda () (consult-jj-bookmark-set "@"))
+                               (lambda ()
+                                 (consult-jj-bookmark-set
+                                  (car (consult-jj-collect-commits root "z-near"))))
                                #'consult-jj-bookmark))
           (should
            (equal

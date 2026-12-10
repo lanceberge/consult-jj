@@ -1749,10 +1749,7 @@ the move, or after tracking when the subsequent move fails."
 (defun consult-jj--read-bookmark-set-name (target root)
   "Read a local bookmark name for TARGET under ROOT."
   (consult-jj-bookmark--choose-name
-   (when (consult-jj-commit-p target)
-     (cl-remove-duplicates (consult-jj-bookmark--on-commit target)
-                           :key #'consult-jj-bookmark-name :test #'equal :from-end t))
-   root "Bookmark name: " t
+   nil root "Bookmark name: " t
    (and (consult-jj-bookmark-p target) (consult-jj-bookmark-remote target)
         (consult-jj-bookmark-name target))))
 
