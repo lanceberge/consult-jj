@@ -10,6 +10,7 @@
 
 ;;; Code:
 
+(require 'seq)
 (require 'subr-x)
 (require 'consult-jj-core)
 (require 'consult-jj-jj)
@@ -17,6 +18,7 @@
 
 (autoload 'consult-jj-bookmark-set "consult-jj" nil t)
 (autoload 'consult-jj-commit-describe "consult-jj" nil t)
+(autoload 'consult-jj-new-onto "consult-jj" nil t)
 
 (defvar consult-jj--commit-modified-root)
 
@@ -98,18 +100,51 @@ Interactively, run jj git fetch with Jujutsu's default remote selection."
 (defun consult-jj-git-push (&optional target)
   "Push to a Git remote TARGET or push the local bookmark on a commit TARGET.
 Interactively, run jj git push with Jujutsu's default selection.
-For a commit, prompt for a description or bookmark when needed."
+For a commit, prompt for a description or bookmark when needed.
+Create an empty child of each newly pushed commit that has no children.
+Edit the new child when pushing a selected commit or the working copy."
   (interactive)
   (let* ((root (consult-jj--root))
          (remote (and (consult-jj-git-remote-p target) target))
          (bookmark (and target (not remote)
                         (consult-jj-git--push-bookmark target root))))
     (when (or remote bookmark (null target))
-      (apply #'consult-jj-jj--run root "git" "push"
-             (cond (remote (list (concat "--remote=" (consult-jj-git-remote-name remote))))
-                   (bookmark (list "-b" bookmark))))
-      (consult-jj-git-remote--changed root)
+      ;; Compare ref targets because Jujutsu can push several refs, or none.
+      (let ((before (consult-jj-git--remote-leaf-refs root)))
+        (apply #'consult-jj-jj--run root "git" "push"
+               (cond (remote (list (concat "--remote=" (consult-jj-git-remote-name remote))))
+                     (bookmark (list "-b" (consult-jj-jj--exact-pattern bookmark)))))
+        (unwind-protect
+            (let* ((updated (seq-difference (consult-jj-git--remote-leaf-refs root) before))
+                   (commits (delete-dups (mapcar #'car updated)))
+                   (edit (when commits
+                           (if bookmark
+                               (car commits)
+                             (consult-jj-jj--resolve-single-revision "@" root)))))
+              (dolist (commit commits)
+                (consult-jj-new-onto (list commit) nil (not (equal commit edit)) root)))
+          (consult-jj-git-remote--changed root)))
       (message "Pushed to remote"))))
+
+(defun consult-jj-git--remote-leaf-refs (root)
+  "Return the commit IDs and remote ref identities on leaves in ROOT."
+  (mapcar
+   (lambda (line)
+     (let ((separator (string-search " " line)))
+       (cons (substring line 0 separator) (substring line (1+ separator)))))
+   (split-string
+    (consult-jj-jj--stdout
+     root (list "log" "--no-graph" "--quiet"
+                "--revision" "heads(all()) & (remote_bookmarks() | remote_tags())"
+                "--template"
+                (concat
+                 "remote_bookmarks.map(|ref| if(!ref.conflict() && stringify(ref.remote()) != \"git\", "
+                 "commit_id ++ \" bookmark \" ++ json(ref.remote()) ++ \" \" ++ json(ref.name())"
+                 " ++ \"\\n\")).join(\"\") ++ "
+                 "remote_tags.map(|ref| if(!ref.conflict() && stringify(ref.remote()) != \"git\", "
+                 "commit_id ++ \" tag \" ++ json(ref.remote()) ++ \" \" ++ json(ref.name())"
+                 " ++ \"\\n\")).join(\"\")")))
+    "\n" t)))
 
 (defun consult-jj-git--push-bookmark (commit root)
   "Choose or set a local bookmark on COMMIT in ROOT before pushing."
