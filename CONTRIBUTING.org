@@ -1,5 +1,5 @@
 Read [[file:docs/terminology.org][terminology]] and [[file:docs/rfcs/][RFCs]]
 
-Prefer to work on existing, unassigned issues in the github issue tracker. Small bug fixes are otherwise welcome but large features are not.
+Prefer to work on existing, unassigned issues in the github issue tracker. Small bug fixes are otherwise welcome but large features must be requested first through the issue tracker.
 
-Issues are very welcome. Please create issues for anything you find unintuitive, poorly documented, slow, annoying, cringe, unsupported workflows, or bugs
+Issues are very welcome. Please create issues for anything you find unintuitive, poorly documented, slow, annoying, cringe, unsupported workflows, or bugs.

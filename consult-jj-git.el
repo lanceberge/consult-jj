@@ -127,7 +127,7 @@ Edit the new child when pushing a selected commit or the working copy."
       (message "Pushed to remote"))))
 
 (defun consult-jj-git--remote-leaf-refs (root)
-  "Return the commit IDs and remote ref identities on leaves in ROOT."
+  "Return the commit IDs and remote ref identities on leaf commits in ROOT."
   (mapcar
    (lambda (line)
      (let ((separator (string-search " " line)))

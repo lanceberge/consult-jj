@@ -6,6 +6,8 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 
 =consult-jj= makes Jujutsu workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through [[https://github.com/oantolin/embark][Embark]] via =embark-act= and =embark-act-all=.
 
+*Minibuffer Menus*:
+
 - the commit history, or log :: =consult-jj-log=
 - modified files :: =consult-jj-modified-files=
 - modified hunks :: =consult-jj-modified-hunks=
@@ -217,8 +219,8 @@ make sure the package's =extensions/= directory is on your load path. For exampl
          ("C-c jpe" . consult-jj-gh-pr-edit)
          ("C-c jpk" . consult-jj-gh-pr-close)
          ("C-c jpo" . consult-jj-gh-pr-open-externally)
-         ("C-c jpr" . consult-jj-gh-pr-reopen)
-         ("C-c jpR" . consult-jj-pr-mark-ready)
+         ("C-c jpR" . consult-jj-gh-pr-reopen)
+         ("C-c jpr" . consult-jj-pr-mark-ready)
          ("C-c jpd" . consult-jj-pr-mark-draft)
          ("C-c jpt" . consult-jj-pr-toggle-draft)))
 #+END_SRC
