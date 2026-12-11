@@ -14,6 +14,7 @@
 (require 'map)
 (require 'consult-gh)
 
+;; TODO consider just using `gh' or `glab' instead of the `consult-gh' dependency
 (defgroup consult-jj-gh-pr nil
   "GitHub pull requests from Jujutsu bookmarks."
   :group 'consult-jj)
@@ -92,10 +93,10 @@ When PROMPT is non-nil, read the branch directly from GitHub."
 
 (defconst consult-jj-gh-pr--query
   "query($owner: String!, $repo: String!, $ref: String!,
-         $state: PullRequestState!, $endCursor: String) {
+         $states: [PullRequestState!], $endCursor: String) {
      repository(owner: $owner, name: $repo) {
        ref(qualifiedName: $ref) {
-         associatedPullRequests(states: [$state], first: 100, after: $endCursor) {
+         associatedPullRequests(states: $states, first: 100, after: $endCursor) {
            nodes { number title state isDraft baseRefName repository { nameWithOwner } }
            pageInfo { hasNextPage endCursor }
          }
@@ -115,16 +116,23 @@ When PROMPT is non-nil, read the branch directly from GitHub."
 
 (defun consult-jj-gh-pr--read-pr (state prompt)
   "Select a PR in STATE for the detected head.
+With nil STATE, consider pull requests in any state.
 When PROMPT is non-nil, read the head branch from GitHub."
   (pcase-let* ((default-directory (consult-jj-gh-pr--root))
                (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
                (`(,owner ,name) (split-string repo "/"))
                (`(,status ,output)
-                (consult-gh--call-process
-                 "api" "graphql" "--paginate" "--slurp"
-                 "-f" (concat "query=" consult-jj-gh-pr--query)
-                 "-f" (concat "owner=" owner) "-f" (concat "repo=" name)
-                 "-f" (concat "ref=refs/heads/" branch) "-f" (concat "state=" state))))
+                (with-temp-buffer
+                  (let ((status
+                         (condition-case nil
+                             (apply #'call-process "gh" nil t nil
+                                    "api" "graphql" "--paginate" "--slurp"
+                                    "-f" (concat "query=" consult-jj-gh-pr--query)
+                                    "-f" (concat "owner=" owner) "-f" (concat "repo=" name)
+                                    "-f" (concat "ref=refs/heads/" branch)
+                                    (when state (list "-F" (concat "states[]=" state))))
+                           (file-missing (user-error "GitHub CLI (gh) is not installed")))))
+                    (list status (buffer-string))))))
     (unless (equal status 0)
       (user-error "Could not list pull requests for %s:%s: %s"
                   repo branch (string-trim output)))
@@ -134,9 +142,11 @@ When PROMPT is non-nil, read the head branch from GitHub."
                          append (map-nested-elt
                                  page '(data repository ref associatedPullRequests nodes)))))
       (pcase (mapcar #'consult-jj-gh-pr--candidate prs)
-        ('nil (user-error "No %s pull request from %s:%s" (downcase state) repo branch))
+        ('nil (user-error "No %spull request from %s:%s"
+                          (if state (concat (downcase state) " ") "") repo branch))
         (`(,only) only)
-        (choices (or (consult--read choices :prompt (format "%s pull request: " (capitalize state))
+        (choices (or (consult--read choices :prompt (if state (format "%s pull request: " (capitalize state))
+                                                      "Pull request: ")
                                     :require-match t
                                     :lookup #'consult--lookup-member)
                      (user-error "No pull request selected")))))))
@@ -154,6 +164,18 @@ With a prefix or non-nil PROMPT, skip bookmarks and choose a GitHub branch.
                (title (when consult-jj-gh-pr-title-function
                         (funcall consult-jj-gh-pr-title-function default-directory branch))))
     (consult-gh-pr-create repo title nil nil repo branch)))
+
+;;;###autoload
+(defun consult-jj-gh-pr-open-externally (&optional prompt)
+  "Open a pull request for the selected head branch in the browser.
+Choose a pull request when several match.  Select the head branch as in
+`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a GitHub branch.
+`consult-gh-browse-url-func' controls how the URL is opened."
+  (interactive "P")
+  (let ((pr (consult-jj-gh-pr--read-pr nil prompt)))
+    ;; The browser command prefers a consult-gh URL at point to the supplied PR.
+    (with-temp-buffer
+      (consult-gh-topics-open-in-browser pr))))
 
 ;;;###autoload
 (defun consult-jj-gh-pr-edit (&optional prompt)

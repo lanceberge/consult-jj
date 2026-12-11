@@ -211,6 +211,7 @@ make sure the package's =extensions/= directory is on your load path. For exampl
   :bind (("C-c jpc" . consult-jj-gh-pr-create)
          ("C-c jpe" . consult-jj-gh-pr-edit)
          ("C-c jpk" . consult-jj-gh-pr-close)
+         ("C-c jpo" . consult-jj-gh-pr-open-externally)
          ("C-c jpr" . consult-jj-gh-pr-reopen)
          ("C-c jpR" . consult-jj-pr-mark-ready)
          ("C-c jpd" . consult-jj-pr-mark-draft)
