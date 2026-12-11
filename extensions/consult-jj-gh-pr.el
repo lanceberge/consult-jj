@@ -35,6 +35,38 @@ title string or nil.  With nil, leave the title to consult-gh."
                         consult-jj-gh-title-function-use-commit-message)
                  function))
 
+(defcustom consult-jj-pr-create-destination-branch-function nil
+  "Optional function to choose the destination branch for a new pull request.
+It receives the workspace root and selected head branch.  Return a branch
+name or nil to let consult-gh prompt.  A prefix argument always prompts."
+  :type '(choice (const :tag "Prompt for the destination branch" nil)
+                 (function-item :tag "Use the trunk bookmark"
+                                consult-jj-pr-create-destination-branch-use-trunk)
+                 function))
+
+(defun consult-jj-pr-create-destination-branch-use-trunk (root _head-branch)
+  "Return the branch name for Jujutsu's `trunk()' in ROOT.
+On a commit with several bookmark names, prefer the bookmark named
+directly by the trunk alias or a unique main, master, or trunk bookmark.
+Return nil when no single destination can be identified."
+  (ignore-error user-error
+    (let* ((commit (consult-jj-jj--parse-commit
+                    (consult-jj-jj--stdout
+                     root (list "--ignore-working-copy" "log" "--no-graph" "-r" "exactly(trunk(), 1)"
+                                "-T" consult-jj-jj--log-template))))
+           (refs (append (consult-jj-commit-local-refs commit)
+                         (consult-jj-commit-remote-refs commit)))
+           (names (seq-uniq (mapcar #'consult-jj-bookmark-name refs))))
+      (if (length< names 2)
+          (car names)
+        (let* ((alias (string-trim
+                       (consult-jj-jj--run root "config" "get" "revset-aliases.'trunk()'")))
+               (ref (cl-find alias refs :key #'consult-jj-bookmark-revision :test #'equal)))
+          (if ref
+              (consult-jj-bookmark-name ref)
+            (pcase (seq-intersection names '("main" "master" "trunk"))
+              (`(,only) only))))))))
+
 (defun consult-jj-gh-title-function-use-commit-message (root _branch)
   "Return the first description line from the oldest commit in trunk()..@-.
 Run jj in ROOT.  Return nil when no title is available."
@@ -156,14 +188,18 @@ When PROMPT is non-nil, read the head branch from GitHub."
   "Create a GitHub pull request from the selected head branch.
 Use the bookmark found by `consult-jj-gh-pr-latest-bookmark-function',
 or choose among several.  With no bookmark, choose a GitHub branch.
-With a prefix or non-nil PROMPT, skip bookmarks and choose a GitHub branch.
+Use `consult-jj-pr-create-destination-branch-function' to choose the
+destination branch.  With a prefix or non-nil PROMPT, choose both branches.
 `consult-jj-gh-pr-title-function' can supply the title."
   (interactive "P")
   (pcase-let* ((default-directory (consult-jj-gh-pr--root))
                (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
                (title (when consult-jj-gh-pr-title-function
-                        (funcall consult-jj-gh-pr-title-function default-directory branch))))
-    (consult-gh-pr-create repo title nil nil repo branch)))
+                        (funcall consult-jj-gh-pr-title-function default-directory branch)))
+               (destination (when (and (not prompt) consult-jj-pr-create-destination-branch-function)
+                              (funcall consult-jj-pr-create-destination-branch-function
+                                       default-directory branch))))
+    (consult-gh-pr-create repo title nil destination repo branch)))
 
 ;;;###autoload
 (defun consult-jj-gh-pr-open-externally (&optional prompt)
