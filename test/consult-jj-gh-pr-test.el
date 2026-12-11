@@ -14,6 +14,7 @@
       (cl-flet ((jj (&rest args) (apply #'consult-jj-jj--run root args)))
         (jj "git" "init")
         (should-not (consult-jj-gh-title-function-use-commit-message root "topic"))
+        (should-not (consult-jj-pr-create-destination-branch-use-trunk root "topic"))
         (jj "describe" "-m" "Stack title\n\nLonger explanation")
         (jj "bookmark" "create" "older")
         (jj "new" "-m" "Second commit")
@@ -33,13 +34,30 @@
         (jj "new")
         (should-not (consult-jj-gh-pr--latest-bookmarks root))))))
 
+(ert-deftest consult-jj-gh-pr-destination-uses-trunk-bookmark ()
+  (skip-unless (featurep 'consult-jj-gh-pr))
+  (skip-unless (executable-find consult-jj-jj-executable))
+  (ert-with-temp-directory root
+    (cl-flet ((jj (&rest args) (apply #'consult-jj-jj--run root args)))
+      (jj "git" "init")
+      (jj "bookmark" "create" "master" "release")
+      (let ((consult-jj-jj--global-flags
+             (append consult-jj-jj--global-flags
+                     '("--config" "revset-aliases.'trunk()'='master'"))))
+        (should (equal (consult-jj-pr-create-destination-branch-use-trunk root "topic") "master")))
+      (let ((consult-jj-jj--global-flags
+             (append consult-jj-jj--global-flags
+                     '("--config" "revset-aliases.'trunk()'='release'"))))
+        (should (equal (consult-jj-pr-create-destination-branch-use-trunk root "topic") "release"))))))
+
 (ert-deftest consult-jj-gh-pr-create-resolves-bookmark-and-title ()
   (skip-unless (featurep 'consult-jj-gh-pr))
   (let* ((root default-directory)
          (candidates '("topic" "topic"))
          (consult-jj-gh-pr-latest-bookmark-function
           (lambda (dir) (should (equal root dir)) candidates))
-         (consult-jj-gh-pr-title-function nil))
+         (consult-jj-gh-pr-title-function nil)
+         (consult-jj-pr-create-destination-branch-function nil))
     (cl-letf (((symbol-function 'consult-jj-gh-pr--root) (lambda () root))
               ((symbol-function 'consult-gh--get-repo-from-directory) (lambda () "me/repo"))
               ((symbol-function 'consult-gh-pr-create) #'list)
@@ -57,9 +75,18 @@
             (lambda (dir branch) (should (equal dir root)) (concat "PR for " branch)))
       (should (equal (consult-jj-gh-pr-create)
                      '("me/repo" "PR for two" nil nil "me/repo" "two")))
+      (let ((consult-jj-pr-create-destination-branch-function
+             (lambda (dir branch)
+               (should (equal dir root))
+               (should (equal branch "two"))
+               "main")))
+        (should (equal (consult-jj-gh-pr-create)
+                       '("me/repo" "PR for two" nil "main" "me/repo" "two"))))
       (setq candidates nil)
       (should (equal (car (last (consult-jj-gh-pr-create))) "from-github"))
       (let ((consult-jj-gh-pr-latest-bookmark-function (lambda (_) (ert-fail "Unexpected lookup")))
+            (consult-jj-pr-create-destination-branch-function
+             (lambda (&rest _) (ert-fail "Unexpected destination lookup")))
             (current-prefix-arg '(4)))
         (should (equal (call-interactively #'consult-jj-gh-pr-create)
                        '("me/repo" "PR for from-github" nil nil "me/repo" "from-github")))))))

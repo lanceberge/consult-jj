@@ -207,6 +207,11 @@ make sure the package's =extensions/= directory is on your load path. For exampl
 
 #+BEGIN_SRC emacs-lisp
 (use-package consult-jj-gh-pr
+  :custom
+  ;; Skip prompting for a destination branch when creating PRs. Instead always detect the trunk branch
+  (consult-jj-pr-create-destination-branch-function #'consult-jj-pr-create-destination-branch-use-trunk)
+  ;; Auto-fill the first commit in the boomkark's stack as the title message
+  (consult-jj-gh-pr-title-function #'consult-jj-gh-title-function-use-commit-message)
   :ensure nil
   :bind (("C-c jpc" . consult-jj-gh-pr-create)
          ("C-c jpe" . consult-jj-gh-pr-edit)
