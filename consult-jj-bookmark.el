@@ -27,6 +27,7 @@ exact remote name otherwise.  REVISION is the exact revision accepted by
 Jujutsu.  TARGET preserves Jujutsu's serialized target data, including
 conflicted targets.  TARGET-COMMIT is the fully populated normal target commit
 when one exists.  CONFLICTED-P is non-nil when TARGET is conflicted.
+TRUNK-P is non-nil when the normal target matches `trunk()'.
 ABSENT-P marks a deletion or a bookmark awaiting its first push.
 REMOTE-REFS lists the present remote copies of a local bookmark."
   name
@@ -41,7 +42,8 @@ REMOTE-REFS lists the present remote copies of a local bookmark."
   tracking-refs
   tracking-ahead-count
   tracking-behind-count
-  working-copy-behind-count)
+  working-copy-behind-count
+  trunk-p)
 
 (defvar consult-jj-bookmark-collected-hook nil)
 
@@ -196,6 +198,15 @@ PROMPT defaults to `Jujutsu bookmarks: '.  DEFAULT, when non-nil, is the
 bookmark offered as the default candidate."
   (consult-jj--read-bookmark bookmarks prompt nil default))
 
+(defun consult-jj-bookmark--narrow-p (candidate)
+  "Return non-nil if CANDIDATE matches the active narrowing key."
+  (let ((bookmark (get-text-property 0 'consult-jj-bookmark candidate)))
+    (pcase consult--narrow
+      (?l (null (consult-jj-bookmark-remote bookmark)))
+      (?r (consult-jj-bookmark-remote bookmark))
+      (?t (consult-jj-bookmark-trunk-p bookmark))
+      (?c (consult-jj-bookmark-conflicted-p bookmark)))))
+
 (defun consult-jj--read-bookmark
     (bookmarks prompt &optional live-root default remote)
   "Read one of BOOKMARKS using PROMPT, or return nil.
@@ -217,6 +228,11 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
                root))))
        candidates)
      prompt
+     :async-wrap #'consult-jj--async-wrap
+     :narrow (and live-root
+                  '(:keys ((?l . "Local") (?r . "Remote")
+                           (?t . "Trunk") (?c . "Conflicted"))
+                    :predicate consult-jj-bookmark--narrow-p))
      :require-match t
      :lookup (apply-partially #'consult--lookup-prop 'consult-jj-bookmark)
      :default (consult-jj-bookmark--default-candidate default candidates))))
