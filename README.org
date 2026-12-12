@@ -18,7 +18,7 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 - git remotes :: =consult-jj-git-remote=
 - conflicts :: =consult-jj-conflicted-hunks= and =consult-jj-conflicted-files=
 
-[[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
+[[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consult-jj-log= opens a preview buffer showing the diff of each commit.
 
 Embark integration is provided as an optional extension but is highly recommended.
 
@@ -200,15 +200,17 @@ This signals to diff-hl to update your diff-hl gutter when =consult-jj= operatio
 
 =consult-gh= is a very good package for minibuffer-driven interactions with the =gh= (GitHub) cli.
 
-=consult-jj= provides an optional extension to enable you to more easily create PRs by detecting
-the latest bookmark in your commit stack. Run =consult-jj-gh-pr= commands with a prefix argument to instead
-prompt for the bookmark name.
+=consult-jj-gh-pr-create= detects the latest bookmark in your commit stack.
+Use a prefix argument to choose the branch on GitHub.
+
+=embark-act= on a commit with =P= to create a PR for it. This follows the same flow as =consult-jj-git-push=, then creates a PR.
 
 Install [[https://github.com/armindarvish/consult-gh][consult-gh]], authenticate the GitHub CLI with =gh auth login=, and
 make sure the package's =extensions/= directory is on your load path. For example:
 
 #+BEGIN_SRC emacs-lisp
 (use-package consult-jj-gh-pr
+  :demand t
   :custom
   ;; Skip prompting for a destination branch when creating PRs. Instead always detect the trunk branch
   (consult-jj-pr-create-destination-branch-function #'consult-jj-pr-create-destination-branch-use-trunk)
