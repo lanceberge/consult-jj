@@ -18,7 +18,7 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 - git remotes :: =consult-jj-git-remote=
 - conflicts :: =consult-jj-conflicted-hunks= and =consult-jj-conflicted-files=
 
-[[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consuld-jj-log= opens a preview buffer showing the diff of each commit.
+[[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consult-jj-log= opens a preview buffer showing the diff of each commit.
 
 Embark integration is provided as an optional extension but is highly recommended.
 
