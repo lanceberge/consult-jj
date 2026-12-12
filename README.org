@@ -200,15 +200,20 @@ This signals to diff-hl to update your diff-hl gutter when =consult-jj= operatio
 
 =consult-gh= is a very good package for minibuffer-driven interactions with the =gh= (GitHub) cli.
 
-=consult-jj= provides an optional extension to enable you to more easily create PRs by detecting
-the latest bookmark in your commit stack. Run =consult-jj-gh-pr= commands with a prefix argument to instead
-prompt for the bookmark name.
+=consult-jj-gh-pr-create= detects the latest bookmark in your commit stack.
+Use a prefix argument to choose the branch on GitHub.
+
+With =consult-jj-gh-pr= loaded and =consult-jj-embark-mode= enabled, press =P=
+after =embark-act= on a commit in =consult-jj-log= to run =consult-jj-gh-pr-create=.
+It calls =consult-jj-git-push=, prompting for a description and bookmark as needed,
+then opens the =consult-gh= PR editor with the pushed bookmark as the head branch.
 
 Install [[https://github.com/armindarvish/consult-gh][consult-gh]], authenticate the GitHub CLI with =gh auth login=, and
 make sure the package's =extensions/= directory is on your load path. For example:
 
 #+BEGIN_SRC emacs-lisp
 (use-package consult-jj-gh-pr
+  :demand t
   :custom
   ;; Skip prompting for a destination branch when creating PRs. Instead always detect the trunk branch
   (consult-jj-pr-create-destination-branch-function #'consult-jj-pr-create-destination-branch-use-trunk)
