@@ -4,6 +4,10 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 
 * High-Level Overview
 
+#+HTML: <img width="800" alt="consult-jj minibuffer menu" src="https://github.com/user-attachments/assets/b38dccd1-a373-454d-a554-a8717786872b" />
+
+#+HTML: <img width="800" alt="consult-jj minibuffer preview" src="https://github.com/user-attachments/assets/83c0813f-0ccc-4ab0-8d4d-af783654f89c" />
+
 =consult-jj= makes Jujutsu workflows minibuffer-centric, flexible, and composable. The minibuffer menus are the starting point for most consult-jj operations and are based around a few contexts with commands available through [[https://github.com/oantolin/embark][Embark]] via =embark-act= and =embark-act-all=.
 
 *Minibuffer Menus*:
