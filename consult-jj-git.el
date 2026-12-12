@@ -100,7 +100,8 @@ Interactively, run jj git fetch with Jujutsu's default remote selection."
 (defun consult-jj-git-push (&optional target)
   "Push to a Git remote TARGET or push the local bookmark on a commit TARGET.
 Interactively, run jj git push with Jujutsu's default selection.
-For a commit, prompt for a description or bookmark when needed.
+For a commit, prompt for a description or bookmark when needed and
+return the pushed bookmark name, or nil if the push was skipped.
 Create an empty child of each newly pushed commit that has no children.
 Edit the new child when pushing a selected commit or the working copy."
   (interactive)
@@ -124,7 +125,8 @@ Edit the new child when pushing a selected commit or the working copy."
               (dolist (commit commits)
                 (consult-jj-new-onto (list commit) nil (not (equal commit edit)) root)))
           (consult-jj-git-remote--changed root)))
-      (message "Pushed to remote"))))
+      (let ((result (message "Pushed to remote")))
+        (or bookmark result)))))
 
 (defun consult-jj-git--remote-leaf-refs (root)
   "Return the commit IDs and remote ref identities on leaf commits in ROOT."
