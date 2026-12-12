@@ -169,8 +169,10 @@ integration extensions can use it to clear package-specific selection state."
 ;;;###autoload
 (defun consult-jj-bookmark (&optional target)
   "Choose a bookmark and create a child commit at its target.
-Interactively, browse all bookmarks.  A commit TARGET offers its attached
-bookmarks first.  A Git remote TARGET limits the picker to that remote."
+Interactively, browse all bookmarks.  Type l, r, t or c followed by SPC
+to narrow to local, remote, trunk or conflicted bookmarks, respectively.
+A commit TARGET offers its attached bookmarks first.  A Git remote
+TARGET limits the picker to that remote."
   (interactive)
   (let* ((root (consult-jj--root))
          (default-directory root)
