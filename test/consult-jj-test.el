@@ -6,6 +6,39 @@
 
 (defvar embark-around-action-hooks)
 
+(defun consult-jj-test--bookmark-choices (command keys)
+  "Return the minibuffer input and bookmark choices after KEYS in COMMAND."
+  (catch 'choices
+    (minibuffer-with-setup-hook
+        (lambda ()
+          (add-hook 'pre-command-hook
+                    (lambda ()
+                      (when (eq this-command 'move-end-of-line)
+                        (throw 'choices
+                               (list (minibuffer-contents-no-properties)
+                                     (all-completions "" minibuffer-completion-table
+                                                      minibuffer-completion-predicate)))))
+                    nil t))
+      (ert-simulate-keys (kbd keys) (funcall command)))))
+
+(ert-deftest consult-jj-bookmark-narrows-from-empty-input ()
+  (let* ((consult-async-split-style 'perl)
+         (bookmarks (list (consult-jj-bookmark-create :name "topic" :revision "topic"
+                                                      :conflicted-p t)
+                          (consult-jj-bookmark-create :name "release" :revision "release"
+                                                      :trunk-p t)
+                          (consult-jj-bookmark-create :name "topic" :revision "topic@origin"
+                                                      :remote "origin" :trunk-p t)))
+         (consult-jj-bookmark-function (lambda (_root) bookmarks)))
+    (cl-letf (((symbol-function 'consult-jj--root) (lambda () default-directory))
+              ((symbol-function 'consult-jj-jj--bookmark-stack-commit-ids) (lambda (_) nil)))
+      (cl-flet ((choices (keys) (consult-jj-test--bookmark-choices #'consult-jj-bookmark keys)))
+        (should (equal (choices "C-e") '("" ("topic" "release" "topic@origin"))))
+        (should (equal (choices "l SPC C-e") '("" ("topic" "release"))))
+        (should (equal (choices "r SPC C-e") '("" ("topic@origin"))))
+        (should (equal (choices "t SPC C-e") '("" ("release" "topic@origin"))))
+        (should (equal (choices "c SPC C-e") '("" ("topic"))))))))
+
 (ert-deftest consult-jj-bookmark-duplicate-labels-survive-stack-reordering ()
   (let* ((local (consult-jj-bookmark-create :name "topic@origin" :revision "topic@origin"
                                             :target '("local-id")))
@@ -46,20 +79,13 @@
                                  (consult-jj-bookmark-set
                                   (car (consult-jj-collect-commits root "z-near"))))
                                #'consult-jj-bookmark))
-          (should
-           (equal
-            (catch 'candidates
-              (minibuffer-with-setup-hook
-                  (lambda ()
-                    (add-hook 'pre-command-hook
-                              (lambda ()
-                                (when (eq this-command 'move-end-of-line)
-                                  (throw 'candidates
-                                         (all-completions "" minibuffer-completion-table
-                                                          minibuffer-completion-predicate))))
-                              nil t))
-                (ert-simulate-keys (kbd "C-e") (funcall command))))
-            '("z-near" "b-base" "a-side"))))))))
+          (should (equal (cadr (consult-jj-test--bookmark-choices command "C-e"))
+                         '("z-near" "b-base" "a-side"))))
+        (let ((consult-jj-jj--global-flags
+               (append '("--config" "revset-aliases.'trunk()'='b-base'")
+                       consult-jj-jj--global-flags)))
+          (should (equal (consult-jj-test--bookmark-choices #'consult-jj-bookmark "t SPC C-e")
+                         '("" ("b-base")))))))))
 
 (ert-deftest consult-jj-restore-file-from-revision-prompts-in-order ()
   (let ((consult-jj-commit-modified-hook nil)
@@ -189,6 +215,21 @@
           (consult-jj-commit-squash "@" destination 'destination root)
           (should (equal (consult-jj-jj--run root "file" "list" "-r" "dest")
                          "first\nsecond\n")))))))
+
+(ert-deftest consult-jj-timemachine-narrows-file-history ()
+  (let ((commits (list (consult-jj-commit-create :description "one" :bookmarks '("main"))
+                       (consult-jj-commit-create :description "two" :conflicted-p t)
+                       (consult-jj-commit-create :description "three" :divergent-p t)
+                       (consult-jj-commit-create :description "four" :tags '("v1"))))
+        (consult-async-split-style 'perl)
+        (consult-jj-timemachine-preview-style 'none))
+    (cl-loop for key in '("b" "c" "d" "t")
+             for commit in commits
+             do (let ((entry
+                       (ert-simulate-keys (kbd (concat key " SPC TAB RET"))
+                         (consult-jj--read-file-history commits "file.txt" default-directory))))
+                  (should (eq (consult-jj-file-history-entry-commit entry) commit))
+                  (should (equal (consult-jj-file-history-entry-file entry) "file.txt"))))))
 
 (ert-deftest consult-jj-timemachine-preview-keeps-source-position ()
   (save-window-excursion

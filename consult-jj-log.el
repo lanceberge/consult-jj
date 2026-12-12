@@ -104,6 +104,12 @@ dynamically bound to the repository root while the function runs."
 (defvar consult-jj--last-log-tier nil
   "Most recent revset tier used by a commit-log session.")
 
+(defconst consult-jj-log--narrow
+  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
+           (?d . "Divergent") (?t . "Tagged"))
+          :predicate consult-jj-log--narrow-p)
+  "Consult narrowing for commit candidates.")
+
 (defvar consult-jj-commit-two-line-candidate-hook nil)
 
 (defvar consult-jj-log-minibuffer-mode-map
@@ -156,6 +162,7 @@ Numeric prefixes have no meaning and signal a `user-error'."
 (defun consult-jj-timemachine (&optional file prefix)
   "Browse commits modifying FILE in the invoking Jujutsu repository.
 Select a commit to display the patch it introduced for FILE.
+The narrowing keys are the same as in `consult-jj-log'.
 Interactively, use the visited file.  With a universal PREFIX, choose a
 project file.  File previews start at the current line when possible."
   (interactive (list nil current-prefix-arg))
@@ -216,9 +223,11 @@ Outside the log picker, reopen it one tier below the last used tier."
         (consult-jj-log--file-history-candidates refreshed file))
       file)
      :prompt (format "Commits for %s: " file)
+     :async-wrap #'consult-jj--async-wrap
      :category 'consult-jj-file-history-entry
      :require-match t
      :sort nil
+     :narrow consult-jj-log--narrow
      :lookup #'consult-jj-log--lookup-file-history
      :history '(:input consult--line-history)
      :state (consult-jj-log--file-preview-state root))))
@@ -264,12 +273,6 @@ Outside the log picker, reopen it one tier below the last used tier."
                        next))))
         (consult-jj-log next))))
   nil)
-
-(defconst consult-jj-log--narrow
-  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
-           (?d . "Divergent") (?t . "Tagged"))
-          :predicate consult-jj-log--narrow-p)
-  "Consult narrowing for commit candidates.")
 
 (defun consult-jj-read-commit (commits &optional prompt default revset)
   "Read a structured commit using COMMITS as the initial candidates.
@@ -405,7 +408,8 @@ repository in `default-directory'."
            for candidate = (consult--tofu-append
                             (consult-jj-log--description commit) index)
            do (add-text-properties
-               0 1 (list 'consult-jj-file-history-entry entry) candidate)
+               0 1 (list 'consult-jj-file-history-entry entry
+                         'consult-jj-commit commit) candidate)
            collect candidate))
 
 (defun consult-jj-log--lookup-file-history (selected candidates &rest _)
