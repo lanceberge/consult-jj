@@ -97,9 +97,10 @@ Run jj in ROOT.  Return nil when no title is available."
                   names)))
     (consult-jj-read-bookmark-name bookmarks "Head bookmark: " t)))
 
-(defun consult-jj-gh-pr--read-head (root prompt)
+(defun consult-jj-gh-pr--read-head (root prompt &optional bookmark)
   "Return the GitHub repository and head branch for ROOT.
-When PROMPT is non-nil, read the branch directly from GitHub."
+Use BOOKMARK when supplied.  Otherwise, when PROMPT is non-nil,
+read the branch directly from GitHub."
   (require 'consult-gh)
   (let* ((default-directory root)
          (repo (or (consult-gh--get-repo-from-directory)
@@ -107,9 +108,9 @@ When PROMPT is non-nil, read the branch directly from GitHub."
                                         nil t "Select GitHub head repository: ")))
                      (get-text-property 0 :repo choice))
                    (user-error "No GitHub head repository selected")))
-         (bookmarks (unless prompt
-                      (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function
-                                         root))))
+         (bookmarks (cond (bookmark (list bookmark))
+                          ((not prompt)
+                           (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function root)))))
          (branch (pcase bookmarks
                    ('nil (consult-gh--read-branch repo nil "Head branch: " t))
                    (`(,only) only)
@@ -184,22 +185,27 @@ When PROMPT is non-nil, read the head branch from GitHub."
                      (user-error "No pull request selected")))))))
 
 ;;;###autoload
-(defun consult-jj-gh-pr-create (&optional prompt)
+(defun consult-jj-gh-pr-create (&optional target)
   "Create a GitHub pull request from the selected head branch.
-Use the bookmark found by `consult-jj-gh-pr-latest-bookmark-function',
+For a commit TARGET, run `consult-jj-git-push' and use its bookmark.
+Otherwise use `consult-jj-gh-pr-latest-bookmark-function' to find a bookmark
 or choose among several.  With no bookmark, choose a GitHub branch.
 Use `consult-jj-pr-create-destination-branch-function' to choose the
-destination branch.  With a prefix or non-nil PROMPT, choose both branches.
+destination branch.  With a prefix argument, choose both branches.
 `consult-jj-gh-pr-title-function' can supply the title."
   (interactive "P")
-  (pcase-let* ((default-directory (consult-jj-gh-pr--root))
-               (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
-               (title (when consult-jj-gh-pr-title-function
-                        (funcall consult-jj-gh-pr-title-function default-directory branch)))
-               (destination (when (and (not prompt) consult-jj-pr-create-destination-branch-function)
-                              (funcall consult-jj-pr-create-destination-branch-function
-                                       default-directory branch))))
-    (consult-gh-pr-create repo title nil destination repo branch)))
+  (let* ((default-directory (consult-jj-gh-pr--root))
+         (commit (and (consult-jj-commit-p target) target))
+         (prompt (unless commit target))
+         (bookmark (when commit (consult-jj-git-push commit))))
+    (when (or (not commit) bookmark)
+      (pcase-let* ((`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt bookmark))
+                   (title (when consult-jj-gh-pr-title-function
+                            (funcall consult-jj-gh-pr-title-function default-directory branch)))
+                   (destination (when (and (not prompt) consult-jj-pr-create-destination-branch-function)
+                                  (funcall consult-jj-pr-create-destination-branch-function
+                                           default-directory branch))))
+        (consult-gh-pr-create repo title nil destination repo branch)))))
 
 ;;;###autoload
 (defun consult-jj-gh-pr-open-externally (&optional prompt)
@@ -269,6 +275,18 @@ With PROMPT or a prefix, choose a GitHub branch."
     (if (get-text-property 0 :draft pr)
         (consult-gh-pr-mark-ready pr)
       (consult-gh-pr-mark-draft pr))))
+
+(defvar consult-jj-commit-map)
+(defvar embark-multitarget-actions)
+(defvar embark-around-action-hooks)
+(declare-function consult-jj-embark--single-commit-target "consult-jj-embark")
+
+(with-eval-after-load 'consult-jj-embark
+  (cl-pushnew #'consult-jj-gh-pr-create embark-multitarget-actions)
+  (cl-pushnew #'consult-jj-embark--single-commit-target
+              (alist-get #'consult-jj-gh-pr-create embark-around-action-hooks))
+  (unless (lookup-key consult-jj-commit-map (kbd "P"))
+    (define-key consult-jj-commit-map (kbd "P") #'consult-jj-gh-pr-create)))
 
 (provide 'consult-jj-gh-pr)
 ;;; consult-jj-gh-pr.el ends here
