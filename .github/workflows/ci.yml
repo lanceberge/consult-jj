@@ -16,8 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        emacs_version: ["29.1", "31.1"]
-        check: [melpa, ert]
+        include:
+          # Melpazoid checks the package on Emacs 31.1.
+          - { check: melpa, emacs_version: "29.1" }
+          - { check: ert, emacs_version: "29.1" }
+          - { check: ert, emacs_version: "31.1" }
 
     steps:
       - uses: actions/checkout@v4
