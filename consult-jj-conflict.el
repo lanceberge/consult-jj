@@ -1,5 +1,7 @@
 ;;; consult-jj-conflict.el --- Browse Jujutsu conflicts -*- lexical-binding: t; -*-
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Browse and resolve conflict blocks in working and historical revisions.
@@ -133,10 +135,10 @@ TARGETS can be commits, conflicted or modified files, or conflict or diff hunks.
                         (dolist (edit updated)
                           (consult-jj-conflict--finish-edit root edit successor))))))
               ((error quit) (if completed
-                         (user-error "Completed conflict changes in %s. Failure at %.12s: %s"
-                                     (mapconcat (lambda (hash) (substring hash 0 12)) (reverse completed) ", ")
-                                     id (error-message-string err))
-                       (signal (car err) (cdr err)))))))
+                                (user-error "Completed conflict changes in %s. Failure at %.12s: %s"
+                                            (mapconcat (lambda (hash) (substring hash 0 12)) (reverse completed) ", ")
+                                            id (error-message-string err))
+                              (signal (car err) (cdr err)))))))
       (when completed (run-hooks 'consult-jj-commit-modified-hook)))
     (unless completed (message "No selected conflict needs this change"))))
 
@@ -146,7 +148,7 @@ TARGETS can be commits, conflicted or modified files, or conflict or diff hunks.
     (let* ((union (mapconcat (lambda (group) (consult-jj-conflict--destination
                                               (consult-jj-conflict--edit-file (cadr group)))) groups " | "))
            (ordered (split-string (consult-jj-conflict--read root "--ignore-working-copy" "log" "--reversed" "-G"
-                                                            "-r" union "-T" "commit_id ++ \"\\n\"") "\n" t)))
+                                                             "-r" union "-T" "commit_id ++ \"\\n\"") "\n" t)))
       (unless (= (length groups) (length ordered)) (user-error "A selected conflict revision changed before resolution"))
       (mapcar (lambda (id) (assoc id groups)) ordered))))
 
@@ -170,7 +172,7 @@ INITIAL-OPERATION identifies the tree before any edits."
              (text (if fresh (consult-jj-conflicted-file-contents fresh) (consult-jj-conflict--contents root revision path)))
              (receipt (and (not (and fresh (consult-jj-conflicted-file-unsupported fresh)))
                            (consult-jj-conflict--reconcile (consult-jj-conflict--edit-receipt edit) text
-                                                          (and fresh (consult-jj-conflicted-file-blocks fresh))))))
+                                                           (and fresh (consult-jj-conflicted-file-blocks fresh))))))
         (when working (consult-jj-conflict--verify-rebased-buffer root revision edit))
         (if (or (not receipt) (consult-jj-conflict--edit-dirty edit))
             (push (consult-jj-conflict--prepare-overlap root revision edit side written initial-operation fresh) updated)
@@ -235,7 +237,7 @@ Use FRESH conflict data, WRITTEN edits, and INITIAL-OPERATION to apply SIDE."
       (with-temp-buffer
         (insert (consult-jj-conflict--edit-text edit))
         (pcase-let ((`(,text . ,ranges) (consult-jj-conflict--render
-                                        terms (consult-jj-conflict--edit-ranges edit) states indices)))
+                                         terms (consult-jj-conflict--edit-ranges edit) states indices)))
           (setf (consult-jj-conflict--edit-text copy) text (consult-jj-conflict--edit-ranges copy) ranges)))
       (setf (consult-jj-conflicted-file-commit-id target) successor
             (consult-jj-conflict--edit-file copy) target (consult-jj-conflict--edit-indices copy) indices
@@ -444,14 +446,14 @@ Use HUNK when the target identifies a specific conflict block."
               (save-restriction
                 (widen)
                 (consult-jj-conflict--prepare-choice file (or receipt (consult-jj-conflict--initial-receipt file hunk))
-                                                   indices side))))
+                                                     indices side))))
         (with-temp-buffer
           (insert (consult-jj-conflict--contents root (consult-jj-conflicted-file-commit-id file) path))
           (setq buffer-file-coding-system last-coding-system-used)
           (set-buffer-modified-p nil)
           (consult-jj-conflict--prepare-choice file
-                                             (if receipt (copy-consult-jj-conflict--receipt receipt)
-                                               (consult-jj-conflict--initial-receipt file hunk)) indices side))))))
+                                               (if receipt (copy-consult-jj-conflict--receipt receipt)
+                                                 (consult-jj-conflict--initial-receipt file hunk)) indices side))))))
 
 (defun consult-jj-conflict--selection-index (hunk current)
   "Find the block index for HUNK in CURRENT conflict data."
@@ -581,7 +583,7 @@ Use HUNK when the target identifies a specific conflict block."
                              (substring text (1- (car range)) (1- (cdr range))) prior)))
   (push revision (consult-jj-conflict--receipt-versions receipt))
   (cl-pushnew receipt (gethash (list (file-truename root) (consult-jj-conflicted-file-change-id file))
-                                 consult-jj-conflict--receipts) :test #'eq))
+                               consult-jj-conflict--receipts) :test #'eq))
 
 (defun consult-jj-conflict--rewrite-flags (root revision)
   "Return the flags needed to rewrite REVISION in ROOT, asking when required."
@@ -606,10 +608,10 @@ Use HUNK when the target identifies a specific conflict block."
                if (null range) do (push nil result)
                else do (insert-buffer-substring live cursor (car range))
                and do (let ((start (point)))
-                    (cond ((eq state 'unresolved) (insert block))
-                          ((memq i indices) (insert (consult-jj-conflict--side-text block state)))
-                          (t (insert-buffer-substring live (car range) (cdr range))))
-                    (push (cons start (point)) result))
+                        (cond ((eq state 'unresolved) (insert block))
+                              ((memq i indices) (insert (consult-jj-conflict--side-text block state)))
+                              (t (insert-buffer-substring live (car range) (cdr range))))
+                        (push (cons start (point)) result))
                and do (setq cursor (cdr range)))
       (insert-buffer-substring live cursor)
       (setq result (nreverse result))
@@ -634,11 +636,11 @@ Use HUNK when the target identifies a specific conflict block."
   (let ((blocks (consult-jj-conflict--buffer-blocks)) (shift 0))
     (cl-loop for state in states for range in ranges
              collect (when range (if (eq state 'unresolved)
-                         (let ((block (pop blocks)))
-                           (unless block (error "Jujutsu did not materialize the expected conflict"))
-                           (setq shift (- (cdr block) (cdr range)))
-                           block)
-                       (cons (+ shift (car range)) (+ shift (cdr range))))))))
+                                     (let ((block (pop blocks)))
+                                       (unless block (error "Jujutsu did not materialize the expected conflict"))
+                                       (setq shift (- (cdr block) (cdr range)))
+                                       block)
+                                   (cons (+ shift (car range)) (+ shift (cdr range))))))))
 
 (defun consult-jj-conflict--sync-working-buffer ()
   "Reload the working file into the current buffer after a resolution."
@@ -839,15 +841,15 @@ Use BASE as the starting operation and track the rewrite of REVISION and CHANGE.
         (progn
           (write-region (consult-jj-conflict--edit-text edit) nil payload nil 'silent)
           (let ((args (append
-                        (and operation (list "--at-op" operation))
-                        (list "--config" "merge-tools.consult-jj-resolution.conflict-marker-style=\"git\""
-                              "--config" "merge-tools.consult-jj-resolution.program=\"cp\""
-                              "--config" "merge-tools.consult-jj-resolution.edit-invocation-mode=\"file-by-file\""
-                              "--config" (concat "merge-tools.consult-jj-resolution.edit-args="
-                                                 (json-encode (list (file-local-name payload) "$right"))))
-                        (if seed (list "restore" "--interactive" "--from" (consult-jj-conflict--revision seed) "--into" revision)
-                          (list "diffedit" "--from" "root()" "--to" revision))
-                        (list "--tool" "consult-jj-resolution" "--" fileset))))
+                       (and operation (list "--at-op" operation))
+                       (list "--config" "merge-tools.consult-jj-resolution.conflict-marker-style=\"git\""
+                             "--config" "merge-tools.consult-jj-resolution.program=\"cp\""
+                             "--config" "merge-tools.consult-jj-resolution.edit-invocation-mode=\"file-by-file\""
+                             "--config" (concat "merge-tools.consult-jj-resolution.edit-args="
+                                                (json-encode (list (file-local-name payload) "$right"))))
+                       (if seed (list "restore" "--interactive" "--from" (consult-jj-conflict--revision seed) "--into" revision)
+                         (list "diffedit" "--from" "root()" "--to" revision))
+                       (list "--tool" "consult-jj-resolution" "--" fileset))))
             (if operation (apply #'consult-jj-conflict--stage root args)
               (apply #'consult-jj-conflict--read root args)
               (consult-jj-conflict--operation root (file-name-nondirectory payload)))))
@@ -866,15 +868,15 @@ Use BASE as the starting operation and track the rewrite of REVISION and CHANGE.
 (defun consult-jj-conflict--file-mode (root revision fileset)
   "Return the executable mode for FILESET at REVISION in ROOT."
   (consult-jj-conflict--read root "--ignore-working-copy" "file" "list" "-r" (consult-jj-conflict--revision revision)
-                            "-T" "if(executable, 'x', 'n')" "--" fileset))
+                             "-T" "if(executable, 'x', 'n')" "--" fileset))
 
 (defun consult-jj-conflict--rewritten-at (root operation revision change)
   "Find the successor of REVISION and CHANGE at OPERATION in ROOT."
   (let* ((consult-jj-jj--global-flags (append (list "--at-op" operation) consult-jj-jj--global-flags))
          (versions (split-string
                     (consult-jj-conflict--read root "log" "-G" "-r"
-                                              (format "change_id(%s) & (visible() ~ at_operation(@-, visible()))" change)
-                                              "-T" "commit_id ++ \"\\n\"") "\n" t))
+                                               (format "change_id(%s) & (visible() ~ at_operation(@-, visible()))" change)
+                                               "-T" "commit_id ++ \"\\n\"") "\n" t))
          (matches (cl-loop for id in versions
                            when (member revision
                                         (split-string (consult-jj-conflict--read
@@ -905,7 +907,7 @@ choose a commit.  Narrow with u SPC for unresolved or r SPC for resolved."
   (interactive (when (equal current-prefix-arg '(4))
                  (list (consult-jj-conflict--read-source))))
   (consult-jj-conflict--browse (if commit (consult-jj--commit-id commit) "@")
-                              nil 'consult-jj-conflicted-file))
+                               nil 'consult-jj-conflicted-file))
 
 ;;;###autoload
 (defun consult-jj-conflicted-hunks (&optional targets)
@@ -921,7 +923,7 @@ Narrow with u SPC for unresolved or r SPC for resolved."
                        ((consult-jj-commit-p targets) (consult-jj--commit-id targets))
                        (t (consult-jj-conflict--file-source selected)))))
     (consult-jj-conflict--browse source (mapcar #'consult-jj-conflicted-file-path selected)
-                                'consult-jj-conflicted-hunk)))
+                                 'consult-jj-conflicted-hunk)))
 
 (defun consult-jj-conflict--browse (source paths category)
   "Browse conflict candidates of CATEGORY in SOURCE for PATHS."
@@ -1003,7 +1005,7 @@ Narrow with u SPC for unresolved or r SPC for resolved."
       (unless live
         (if working (insert-file-contents path)
           (insert (consult-jj-conflict--contents root (consult-jj-conflicted-file-commit-id file)
-                                                (consult-jj-conflicted-file-path file)))))
+                                                 (consult-jj-conflicted-file-path file)))))
       (with-current-buffer (or live (current-buffer))
         (save-restriction
           (widen)
@@ -1045,21 +1047,21 @@ Narrow with u SPC for unresolved or r SPC for resolved."
   (let ((text (consult-jj-conflict--snapshot-text snapshot))
         (originals (consult-jj-conflict--snapshot-ranges snapshot)))
     (or (consult-jj-conflict--offset-blocks text originals blocks)
-      (let ((visible (consult-jj-conflict--block-index blocks))
-            (forward (make-hash-table :test #'eq))
-            (backward (make-hash-table :test #'eq)))
-        (with-temp-buffer
-          (insert text)
-          (maphash (lambda (key original)
-                     (let ((match (gethash key visible)))
-                       (when (and (consp original) (consp match))
-                         (consult-jj-conflict--claim forward original match)
-                         (consult-jj-conflict--claim backward match original))))
-                   (consult-jj-conflict--block-index originals)))
-        (mapcar (lambda (original)
-                  (let ((match (gethash original forward)))
-                    (and (eq original (gethash match backward)) match)))
-                originals)))))
+        (let ((visible (consult-jj-conflict--block-index blocks))
+              (forward (make-hash-table :test #'eq))
+              (backward (make-hash-table :test #'eq)))
+          (with-temp-buffer
+            (insert text)
+            (maphash (lambda (key original)
+                       (let ((match (gethash key visible)))
+                         (when (and (consp original) (consp match))
+                           (consult-jj-conflict--claim forward original match)
+                           (consult-jj-conflict--claim backward match original))))
+                     (consult-jj-conflict--block-index originals)))
+          (mapcar (lambda (original)
+                    (let ((match (gethash original forward)))
+                      (and (eq original (gethash match backward)) match)))
+                  originals)))))
 
 (defun consult-jj-conflict--offset-blocks (text originals blocks)
   "Match ORIGINALS to BLOCKS by locating TEXT in the current buffer."
@@ -1126,19 +1128,19 @@ Narrow with u SPC for unresolved or r SPC for resolved."
               (setq owned (assq-delete-all buffer owned))))))
     (cl-labels
         ((location
-          (target)
-          (let* ((hunk (and (consult-jj-conflicted-hunk-p target) target))
-                 (file (if hunk (consult-jj-conflicted-hunk-file hunk) target))
-                 (path (consult-jj-conflicted-file-path file))
-                 (absolute (expand-file-name (concat "./" path) root))
-                 (working (equal (consult-jj-conflicted-file-source-rev file) "@"))
-                 (existing (if working (find-buffer-visiting absolute) (consult-jj-conflict--find-draft file)))
-                 (buffer (cond ((buffer-live-p existing) existing)
-                               (working (find-file-noselect absolute))
-                               (t (consult-jj-conflict--historical-buffer root absolute file)))))
-            (unless (buffer-live-p existing)
-              (push (cons buffer (buffer-chars-modified-tick buffer)) owned))
-            (consult-jj-conflict--file-position buffer file working hunk))))
+           (target)
+           (let* ((hunk (and (consult-jj-conflicted-hunk-p target) target))
+                  (file (if hunk (consult-jj-conflicted-hunk-file hunk) target))
+                  (path (consult-jj-conflicted-file-path file))
+                  (absolute (expand-file-name (concat "./" path) root))
+                  (working (equal (consult-jj-conflicted-file-source-rev file) "@"))
+                  (existing (if working (find-buffer-visiting absolute) (consult-jj-conflict--find-draft file)))
+                  (buffer (cond ((buffer-live-p existing) existing)
+                                (working (find-file-noselect absolute))
+                                (t (consult-jj-conflict--historical-buffer root absolute file)))))
+             (unless (buffer-live-p existing)
+               (push (cons buffer (buffer-chars-modified-tick buffer)) owned))
+             (consult-jj-conflict--file-position buffer file working hunk))))
       (lambda (action target)
         (pcase action
           ('setup (add-hook 'window-selection-change-functions keep-visited))
@@ -1191,7 +1193,7 @@ Narrow with u SPC for unresolved or r SPC for resolved."
   "Create a historical conflict draft for FILE in ROOT.
 Use ABSOLUTE to select the major mode for the draft."
   (let ((buffer (generate-new-buffer (format "*jj %s at %.12s*" (consult-jj-conflicted-file-path file)
-                                              (consult-jj-conflicted-file-commit-id file)))))
+                                             (consult-jj-conflicted-file-commit-id file)))))
     (with-current-buffer buffer
       (setq default-directory root)
       (consult-jj-conflict--load-draft file (consult-jj-conflicted-file-receipt file) absolute)
@@ -1311,7 +1313,7 @@ Use SUBMITTED as the draft before materialization."
          (known (delq nil (copy-sequence ranges)))
          (windows (consult-jj-conflict--block-windows submitted known text blocks))
          (old-windows (consult-jj-conflict--block-windows submitted known submitted
-                                                           (cl-loop for r in ranges for s in states when (eq s 'unresolved) collect r)))
+                                                          (cl-loop for r in ranges for s in states when (eq s 'unresolved) collect r)))
          (claims (make-hash-table :test #'equal))
          rows)
     (cl-loop for state in states for range in ranges for term in (consult-jj-conflict--receipt-terms receipt)
@@ -1478,8 +1480,8 @@ When WORKING is non-nil, use the live block positions."
                           ((not working) (car (consult-jj-conflicted-hunk-range hunk)))
                           (t (consult-jj-conflict--working-start hunk blocks)))))
         (when (and start (save-excursion
-                                   (goto-char start)
-                                   (looking-at "<+ conflict [0-9]+ of [0-9]+")))
+                           (goto-char start)
+                           (looking-at "<+ conflict [0-9]+ of [0-9]+")))
           (font-lock-add-keywords nil consult-jj-conflict--native-marker-faces 'append)
           (font-lock-flush))
         (cond (start (copy-marker start))
@@ -1536,7 +1538,7 @@ Use ID and WORKING to reconcile the records with the visible tree in ROOT."
   (let* ((records (gethash (list (file-truename root) change) consult-jj-conflict--receipts))
          (history (when records
                     (split-string (consult-jj-conflict--read root "--ignore-working-copy" "evolog" "-r" (consult-jj-conflict--revision id) "-G"
-                                                            "-T" "commit.commit_id() ++ \"\\n\"") "\n" t)))
+                                                             "-T" "commit.commit_id() ++ \"\\n\"") "\n" t)))
          seen)
     (dolist (receipt records)
       (let* ((original (consult-jj-conflict--receipt-original receipt))
@@ -1559,7 +1561,7 @@ Use ID and WORKING to reconcile the records with the visible tree in ROOT."
   "Resolve SOURCE to a unique visible conflict revision in ROOT."
   (let* ((consult-jj-jj--global-flags (cons "--ignore-working-copy" consult-jj-jj--global-flags))
          (visible (consult-jj-conflict--read root "log" "-G" "-r"
-                                            (format "(%s & visible())" (consult-jj-conflict--revision source)) "-T" "commit_id")))
+                                             (format "(%s & visible())" (consult-jj-conflict--revision source)) "-T" "commit_id")))
     (if (not (string-empty-p visible)) visible
       (let* ((change (consult-jj-jj--revision-change-id (consult-jj-conflict--revision source) root))
              (successor (condition-case nil (consult-jj-jj--rewritten-commit-id source change root)
@@ -1799,9 +1801,9 @@ When WORKING-STYLE is non-nil, use Jujutsu's configured marker style."
               (end (min (point-max) (1+ (point)))))
           (goto-char from)
           (and (re-search-forward (if native
-                                     (format "^[+]\\{%d\\} " width)
-                                   (format "^=\\{%d\\}$" width))
-                                 close t)
+                                      (format "^[+]\\{%d\\} " width)
+                                    (format "^=\\{%d\\}$" width))
+                                  close t)
                end))))))
 
 (defun consult-jj-conflict--narrow (candidate)

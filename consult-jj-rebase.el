@@ -1,5 +1,7 @@
 ;;; consult-jj-rebase.el --- Multi-commit rebase execution -*- lexical-binding: t; -*-
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Plan and execute ordered rebases for several selected commits.

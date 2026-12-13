@@ -1,7 +1,9 @@
 ;;; consult-jj-revset.el --- Browse commits matching a revset -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 

@@ -1,9 +1,11 @@
 ;;; consult-jj-embark.el --- Embark actions for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (embark "1.0"))
 ;; Version: 0.1.0
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -65,6 +67,7 @@
 
 (defvar consult-jj-commit-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "f") #'consult-jj-modified-files-in-commit)
     (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
@@ -123,6 +126,7 @@
 
 (defvar consult-jj-bookmark-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "a") #'consult-jj-bookmark-advance)
@@ -141,6 +145,7 @@
 
 (defvar consult-jj-tag-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "E") #'consult-jj-evolog)
     (define-key map (kbd "F") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "M") #'consult-jj-merge)
@@ -160,10 +165,6 @@
     (define-key map (kbd "r") #'consult-jj-git-remote-rename)
     (define-key map (kbd "D") #'consult-jj-git-remote-remove)
     map))
-
-(define-key consult-jj-commit-map (kbd "e") #'consult-jj-edit)
-(define-key consult-jj-bookmark-map (kbd "e") #'consult-jj-edit)
-(define-key consult-jj-tag-map (kbd "e") #'consult-jj-edit)
 
 (defvar consult-jj-diff-file-map
   (let ((map (make-sparse-keymap)))

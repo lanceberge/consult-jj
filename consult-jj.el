@@ -1,11 +1,13 @@
 ;;; consult-jj.el --- Browse Jujutsu changes with Consult -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Assisted-By: Codex:GPT Sol
 ;; URL: https://github.com/lanceberge/consult-jj
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (consult "2.0") (transient "0.3.0"))
 ;; Version: 0.1.0
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 

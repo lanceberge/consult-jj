@@ -1,8 +1,10 @@
 ;;; consult-jj-capfs.el --- Completion at point for revset operands -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (consult "2.0"))
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -22,8 +24,8 @@
 
 (defconst consult-jj-capfs--operand
   (let ((symbol (rx (or (regexp consult-jj-capfs--identifier)
-                        (seq "\"" (* (or (not (any "\\\"")) (seq "\\" nonl))) (? "\""))
-                        (seq "'" (* (not (any "'"))) (? "'"))))))
+                        (seq "\"" (* (or (not (in "\\\"")) (seq "\\" nonl))) (? "\""))
+                        (seq "'" (* (not (in "'"))) (? "'"))))))
     (concat "\\(" symbol "\\(?:@\\(?:" symbol "\\)?\\)?\\)\\(?:-+\\|[.+]\\)?"))
   "A reference and any trailing punctuation.  Group 1 is the complete symbol.")
 

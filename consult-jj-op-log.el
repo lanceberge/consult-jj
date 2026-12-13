@@ -1,7 +1,9 @@
 ;;; consult-jj-op-log.el --- Operation-log discovery for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -139,11 +141,12 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
   :lighter nil
   :keymap consult-jj-op-log-minibuffer-mode-map)
 
+(defvar-keymap consult-jj-op-mode-map
+  "q" #'quit-window)
+
 (define-derived-mode consult-jj-op-mode consult-jj-diff-mode "Consult-JJ-Operation"
   "Major mode for read-only Jujutsu operation output."
   (setq buffer-read-only t))
-
-(define-key consult-jj-op-mode-map (kbd "q") #'quit-window)
 
 ;;;###autoload
 (defun consult-jj-undo (&optional prefix)
@@ -237,7 +240,7 @@ PREFIX uses that exact count.  A universal PREFIX starts with all operations."
     (if (null operations)
         (message "No Jujutsu operations found.")
       (when-let* ((selected
-                  (consult-jj-op-log--read operations nil root count)))
+                   (consult-jj-op-log--read operations nil root count)))
         (consult-jj-op-show selected))))
   nil)
 

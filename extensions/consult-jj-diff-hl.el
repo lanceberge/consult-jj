@@ -1,17 +1,20 @@
 ;;; consult-jj-diff-hl.el --- Diff-HL integration for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (diff-hl "1.10.0"))
 ;; Version: 0.1.0
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
-;; Add `consult-jj-diff-hl-mode' which refreshes diff-hl buffers after consult-jj modifies repository contents.
+;; `consult-jj-diff-hl-mode' refreshes diff-hl buffers after consult-jj
+;; modifies repository contents.
 
 ;;; Code:
 
-(require 'cl-lib)
+(require 'project)
 (require 'diff-hl)
 (require 'consult-jj)
 
@@ -23,7 +26,7 @@
 ;;;###autoload
 (define-minor-mode consult-jj-diff-hl-mode
   "Refresh Diff-HL in unmodified file buffers after consult-jj changes.
-For VC-JJ, the default comparison starts at the first parent of `@'."
+For JJ projects, the default comparison starts at the first parent of `@'."
   :global t
   :group 'consult-jj
   (if consult-jj-diff-hl-mode
@@ -56,22 +59,18 @@ For VC-JJ, the default comparison starts at the first parent of `@'."
 
 (defun consult-jj-diff-hl--diff-against-reference
     (original file backend buffer &optional new-rev)
-  (if (and (eq backend 'JJ)
-           (null diff-hl-reference-revision)
-           (null new-rev))
-      (progn
-        (require 'vc-jj)
-        (let ((previous-revision (symbol-function 'vc-jj-previous-revision)))
-          (cl-letf (((symbol-function 'vc-jj-previous-revision)
-                     (lambda (target revision)
-                       (if (and (null target) (equal revision "@"))
-                           (string-trim
-                            (consult-jj-jj--run
-                             (vc-jj-root file)
-                             "--ignore-working-copy" "log" "--no-graph"
-                             "-r" "first_parent(@)" "-T" "commit_id"))
-                         (funcall previous-revision target revision)))))
-            (funcall original file backend buffer new-rev))))
+  (if-let* (((eq backend 'JJ))
+            ((null diff-hl-reference-revision))
+            ((null new-rev))
+            (dir (file-name-directory (expand-file-name file)))
+            (project (project-current nil dir)))
+      (let ((diff-hl-reference-revision
+             (string-trim
+              (consult-jj-jj--stdout
+               (project-root project)
+               '("--ignore-working-copy" "log" "--no-graph"
+                 "-r" "first_parent(@)" "-T" "commit_id")))))
+        (funcall original file backend buffer new-rev))
     (funcall original file backend buffer new-rev)))
 
 (defun consult-jj-diff-hl--refresh ()

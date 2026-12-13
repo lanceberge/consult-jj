@@ -3,6 +3,8 @@
 ;; Package-Requires: ((emacs "29.4") (consult-jj "0.1.0") (consult-gh "3.0"))
 ;; Keywords: vc, tools
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Use a Jujutsu bookmark as the head branch for consult-gh PR commands.

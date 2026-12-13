@@ -1,5 +1,7 @@
 ;;; consult-jj-diff-display.el --- Shared patch buffers -*- lexical-binding: t; -*-
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Format comparison patches for Consult previews and persistent buffers.
@@ -8,6 +10,9 @@
 
 (require 'consult)
 (require 'diff-mode)
+
+(defvar-keymap consult-jj-diff-mode-map
+  "e" #'consult-jj-diff-ediff-at-point)
 
 (define-derived-mode consult-jj-diff-mode diff-mode "Consult-JJ-Diff"
   "Browse a Jujutsu patch."
@@ -22,8 +27,6 @@
                        (get-text-property (1- (point)) 'consult-jj-ediff)))))
     (unless open (user-error "Point is outside a file diff"))
     (funcall open)))
-
-(define-key consult-jj-diff-mode-map (kbd "e") #'consult-jj-diff-ediff-at-point)
 
 (defun consult-jj--snapshot-diff (path before after &optional old-mode new-mode)
   "Return a unified diff between BEFORE and AFTER at PATH.

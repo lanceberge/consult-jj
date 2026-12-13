@@ -1,7 +1,9 @@
 ;;; consult-jj-diff.el --- Revision comparison browser and Git diff parser -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -31,8 +33,8 @@
 (declare-function consult-jj-jj--run "consult-jj-jj")
 (declare-function consult-jj-jj--stdout "consult-jj-jj")
 (declare-function consult-jj-jj--file-pattern "consult-jj-jj")
-(declare-function consult-jj-conflicted-file-p "consult-jj-conflict")
-(declare-function consult-jj-conflicted-file-path "consult-jj-conflict")
+(declare-function consult-jj-conflicted-file-p "consult-jj-conflict" (object) t)
+(declare-function consult-jj-conflicted-file-path "consult-jj-conflict" (object) t)
 (declare-function consult-jj-jj--modified-files-from-hunks "consult-jj-jj")
 
 (defvar consult-jj-diff--hunk-comparisons (make-hash-table :test #'eq :weakness 'key)
@@ -101,7 +103,7 @@ Either side can be nil for an addition or deletion."
                                                 append (list left right))))))
     (consult-jj-diff--display-hunks
      (consult-jj-diff--read-hunks consult-jj-diff--root consult-jj-diff--from consult-jj-diff--to
-                                 (mapcar #'consult-jj-jj--file-pattern paths))
+                                  (mapcar #'consult-jj-jj--file-pattern paths))
      consult-jj-diff--root)))
 
 (defun consult-jj-diff--pick-file ()
@@ -151,22 +153,22 @@ Either side can be nil for an addition or deletion."
                         consult-jj-diff--root))
          (candidates (consult-jj-diff--file-candidates files context)))
     (when-let* ((file
-                (consult--read
-                 (consult-jj--live-candidate-collection
-                  candidates consult-jj-diff--root 'diff-file nil
-                  #'consult-jj-diff--collect-files
-                  (lambda (refreshed _root)
-                    (consult-jj-diff--file-candidates refreshed context))
-                  (cons consult-jj-diff--from consult-jj-diff--to))
-                 :prompt "Diff files: "
-                 :category 'consult-jj-diff-file
-                 :require-match t :sort nil
-                 :lookup #'consult-jj-diff--lookup-file
-                 :state (consult-jj--diff-preview-state
-                         (lambda (target)
-                           (consult-jj-hunk->diff
-                            (consult-jj-modified-file-hunks target)))
-                         consult-jj--diff-preview-buffer-name))))
+                 (consult--read
+                  (consult-jj--live-candidate-collection
+                   candidates consult-jj-diff--root 'diff-file nil
+                   #'consult-jj-diff--collect-files
+                   (lambda (refreshed _root)
+                     (consult-jj-diff--file-candidates refreshed context))
+                   (cons consult-jj-diff--from consult-jj-diff--to))
+                  :prompt "Diff files: "
+                  :category 'consult-jj-diff-file
+                  :require-match t :sort nil
+                  :lookup #'consult-jj-diff--lookup-file
+                  :state (consult-jj--diff-preview-state
+                          (lambda (target)
+                            (consult-jj-hunk->diff
+                             (consult-jj-modified-file-hunks target)))
+                          consult-jj--diff-preview-buffer-name))))
       (funcall (or action #'consult-jj-diff-show) (list file)))))
 
 (defun consult-jj-diff--collect-files (root _tier revisions)
@@ -251,41 +253,41 @@ Use as an Embark action on files in the `consult-jj-diff' picker."
                               (consult-jj-modified-file-before-path file)))
                         files))
          (hunks (cl-mapcan (lambda (file)
-                            (copy-sequence
-                             (consult-jj-modified-file-hunks file)))
-                          files))
+                             (copy-sequence
+                              (consult-jj-modified-file-hunks file)))
+                           files))
          (context (list consult-jj-diff--from consult-jj-diff--to
                         consult-jj-diff--root))
          (candidates (consult-jj-diff--hunk-candidates hunks context)))
     (when-let* ((hunk
-                (consult--read
-                 (if (and consult-jj-diff--root
-                          consult-jj-diff--from consult-jj-diff--to)
-                     (consult-jj--live-candidate-collection
-                      candidates consult-jj-diff--root 'diff-hunk nil
-                      #'consult-jj-diff--collect-files
-                      (lambda (refreshed _root)
-                        (consult-jj-diff--hunk-candidates
-                         (cl-mapcan
-                          (lambda (file)
-                            (when (member
-                                   (or (consult-jj-modified-file-after-path file)
-                                       (consult-jj-modified-file-before-path file))
-                                   paths)
-                              (copy-sequence
-                               (consult-jj-modified-file-hunks file))))
-                          refreshed)
-                         context))
-                      (cons consult-jj-diff--from consult-jj-diff--to))
-                   candidates)
-                 :prompt "Diff hunks: "
-                 :category 'consult-jj-diff-hunk
-                 :require-match t :sort nil
-                 :lookup #'consult-jj-diff--lookup-hunk
-                 :state (consult-jj--diff-preview-state
-                         (lambda (target)
-                           (consult-jj-hunk->diff (list target)))
-                         consult-jj--diff-preview-buffer-name))))
+                 (consult--read
+                  (if (and consult-jj-diff--root
+                           consult-jj-diff--from consult-jj-diff--to)
+                      (consult-jj--live-candidate-collection
+                       candidates consult-jj-diff--root 'diff-hunk nil
+                       #'consult-jj-diff--collect-files
+                       (lambda (refreshed _root)
+                         (consult-jj-diff--hunk-candidates
+                          (cl-mapcan
+                           (lambda (file)
+                             (when (member
+                                    (or (consult-jj-modified-file-after-path file)
+                                        (consult-jj-modified-file-before-path file))
+                                    paths)
+                               (copy-sequence
+                                (consult-jj-modified-file-hunks file))))
+                           refreshed)
+                          context))
+                       (cons consult-jj-diff--from consult-jj-diff--to))
+                    candidates)
+                  :prompt "Diff hunks: "
+                  :category 'consult-jj-diff-hunk
+                  :require-match t :sort nil
+                  :lookup #'consult-jj-diff--lookup-hunk
+                  :state (consult-jj--diff-preview-state
+                          (lambda (target)
+                            (consult-jj-hunk->diff (list target)))
+                          consult-jj--diff-preview-buffer-name))))
       (consult-jj-diff-show (list hunk)))))
 
 (defun consult-jj-diff--hunk-candidates (hunks &optional context)

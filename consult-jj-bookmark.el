@@ -1,7 +1,9 @@
 ;;; consult-jj-bookmark.el --- Bookmark model and readers for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -232,7 +234,7 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
      :narrow (and live-root
                   '(:keys ((?l . "Local") (?r . "Remote")
                            (?t . "Trunk") (?c . "Conflicted"))
-                    :predicate consult-jj-bookmark--narrow-p))
+                          :predicate consult-jj-bookmark--narrow-p))
      :require-match t
      :lookup (apply-partially #'consult--lookup-prop 'consult-jj-bookmark)
      :default (consult-jj-bookmark--default-candidate default candidates))))

@@ -1,7 +1,9 @@
 ;;; consult-jj-jj.el --- Jujutsu command execution for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -399,7 +401,7 @@ SOURCE-REV defaults to the working-copy commit `@'."
           (member
            (or (consult-jj-hunk-new-path hunk)
                (consult-jj-hunk-old-path hunk))
-          conflicted-paths)
+           conflicted-paths)
           t)))
       (consult-jj-jj--modified-changes-create
        :conflicted-paths conflicted-paths
@@ -598,7 +600,7 @@ number of conflict paths introduced in DESTINATION or its descendants."
           :test #'equal))))))
 
 (defun consult-jj-jj--rewritten-commit-id (commit-id change-id root
-                                                    &optional allow-unresolved)
+                                                     &optional allow-unresolved)
   "Return the visible successor of COMMIT-ID in CHANGE-ID under ROOT.
 Inspect each currently visible version's evolution so divergent versions are
 not confused and change offsets need not remain stable across a rewrite.

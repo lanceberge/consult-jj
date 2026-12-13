@@ -1,6 +1,8 @@
 ;;; consult-jj-git-remote.el --- Select Git remotes with Consult -*- lexical-binding: t; -*-
 
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Browse, preview, and manage the Git remotes of a Jujutsu repository.

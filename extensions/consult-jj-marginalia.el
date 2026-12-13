@@ -1,9 +1,11 @@
 ;;; consult-jj-marginalia.el --- Marginalia integration for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (marginalia "1.0"))
 ;; Version: 0.1.0
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 

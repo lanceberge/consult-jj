@@ -1,7 +1,9 @@
 ;;; consult-jj-session.el --- Live candidate sessions for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -157,7 +159,7 @@ interfaces."
   "Replace SINK contents with CANDIDATES matching INPUT."
   (funcall sink 'flush)
   (when-let* ((matching
-              (consult-jj--filter-live-candidates candidates input)))
+               (consult-jj--filter-live-candidates candidates input)))
     (funcall sink matching))
   (funcall sink 'refresh)
   ;; Consult only refreshes the active minibuffer's completion UI.  A nested

@@ -1,5 +1,7 @@
 ;;; consult-jj-ediff.el --- Compare Jujutsu revisions in Ediff -*- lexical-binding: t; -*-
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Use the directional diff browser or compare specific files across revisions.
@@ -180,8 +182,8 @@ A symlink is a leaf even if its target is a directory."
          (from (consult-jj-operation-file-from file))
          (to (consult-jj-operation-file-to file)))
     (propertize (consult-jj--snapshot-diff path (cdr left) (cdr right)
-                                          (consult-jj-ediff--git-mode left-file)
-                                          (consult-jj-ediff--git-mode right-file))
+                                           (consult-jj-ediff--git-mode left-file)
+                                           (consult-jj-ediff--git-mode right-file))
                 'consult-jj-ediff (lambda () (consult-jj-ediff--session from to left right)))))
 
 (defun consult-jj-ediff--staged-comparison (root command commit old new from to)

@@ -1,7 +1,9 @@
 ;;; consult-jj-revision.el --- Multi-source revision selection -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -21,28 +23,28 @@
 
 (defvar consult-jj-revision-source-bookmark
   '(:name "Bookmark"
-    :narrow ?b
-    :category consult-jj-bookmark
-    :items consult-jj-revision--bookmark-items
-    :action consult-jj-revision--new-child)
+          :narrow ?b
+          :category consult-jj-bookmark
+          :items consult-jj-revision--bookmark-items
+          :action consult-jj-revision--new-child)
   "Bookmark source used for revision selection.")
 
 (defvar consult-jj-revision-source-tag
   '(:name "Tag"
-    :narrow ?t
-    :category consult-jj-tag
-    :items consult-jj-revision--tag-items
-    :state consult-jj-revision--tag-preview-state
-    :action consult-jj-revision--new-child)
+          :narrow ?t
+          :category consult-jj-tag
+          :items consult-jj-revision--tag-items
+          :state consult-jj-revision--tag-preview-state
+          :action consult-jj-revision--new-child)
   "Tag source used for revision selection.")
 
 (defvar consult-jj-revision-source-commit
   '(:name "Commit"
-    :narrow ?c
-    :category consult-jj-commit
-    :async consult-jj-revision--commit-collection
-    :state consult-jj-revision--commit-preview-state
-    :action consult-jj-revision--new-child)
+          :narrow ?c
+          :category consult-jj-commit
+          :async consult-jj-revision--commit-collection
+          :state consult-jj-revision--commit-preview-state
+          :action consult-jj-revision--new-child)
   "Commit source used for revision selection.")
 
 (defcustom consult-jj-revision-sources

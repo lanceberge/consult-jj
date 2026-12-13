@@ -1,7 +1,9 @@
 ;;; consult-jj-tag.el --- Tag discovery for consult-jj -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -120,9 +122,9 @@ When LIVE-ROOT is non-nil, register a refreshable tag session there."
   "Parse one JSON tag record from LINE into a tag object."
   (let* ((serialized
           (json-parse-string line :object-type 'alist
-                            :array-type 'list
-                            :null-object nil
-                            :false-object nil))
+                             :array-type 'list
+                             :null-object nil
+                             :false-object nil))
          (record (alist-get 'tag serialized))
          (normal-target (alist-get 'normal_target serialized))
          (name (alist-get 'name record))

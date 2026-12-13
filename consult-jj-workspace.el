@@ -1,7 +1,9 @@
 ;;; consult-jj-workspace.el --- Jujutsu workspace workflows -*- lexical-binding: t; -*-
 
-;; Author: Lance Bergeron
+;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
+
+;; SPDX-License-Identifier: GPL-3.0-only
 
 ;;; Commentary:
 
@@ -404,7 +406,7 @@ otherwise read one attached workspace."
           (equal
            (directory-file-name (file-truename directory))
            (directory-file-name (file-truename host-root)))))
-       (or
+        (or
          (eq consult-jj-workspace-forget-delete-dir t)
          (y-or-n-p
           (format "Delete workspace directory `%s'? " directory))))

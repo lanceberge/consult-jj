@@ -1,5 +1,7 @@
 ;;; consult-jj-evolog.el --- Browse the evolution of a revision -*- lexical-binding: t; -*-
 
+;; SPDX-License-Identifier: GPL-3.0-only
+
 ;;; Commentary:
 
 ;; Select historical commit versions and inspect the patch introduced by a rewrite.
