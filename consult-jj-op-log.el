@@ -1,4 +1,4 @@
-;;; consult-jj-op-log.el --- Operation-log discovery for consult-jj -*- lexical-binding: t; -*-
+;;; consult-jj-op-log.el --- Operation and evolution logs -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
@@ -7,34 +7,21 @@
 
 ;;; Commentary:
 
-;; Structured Jujutsu operation-log discovery, inspection, and recovery.
+;; Browse repository operations and the evolution of individual revisions.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'json)
-(require 'subr-x)
 (require 'consult)
-(require 'consult-jj-jj)
-(require 'consult-jj-diff-display)
-(require 'consult-jj-session)
+(require 'diff-mode)
+(require 'subr-x)
+(require 'consult-jj-core)
+(require 'consult-jj-diff)
+(require 'consult-jj-queries)
+(require 'consult-jj-revision)
+(require 'consult-jj-ui)
 
-(declare-function consult-jj-ediff--operations "consult-jj-ediff")
-(declare-function consult-jj-ediff--staged-comparison "consult-jj-ediff")
-
-(defvar consult-jj-commit-modified-hook nil
-  "Hook run after consult-jj successfully modifies commit history.")
-
-(defvar consult-jj--commit-modified-root nil
-  "Repository root for the current commit-modification notification.")
-
-(cl-defstruct (consult-jj-operation
-               (:constructor consult-jj-operation-create)
-               (:copier nil))
-  "One structured Jujutsu operation-log entry."
-  id short-id parent-ids description time-start time-end duration
-  user workspace attributes
-  snapshot-p current-p root-p)
+;;; Operation log
 
 (defcustom consult-jj-op-log-counts '(50 100 200 all)
   "Ordered count tiers used by `consult-jj-op-log'.
@@ -113,18 +100,6 @@ A negative prefix delegates to `consult-jj-undo' and therefore uses
   :type 'boolean
   :group 'consult-jj)
 
-(defconst consult-jj-op-log--template
-  (concat
-   "concat("
-   "\"{\\\"operation\\\":\", json(self),"
-   "\",\\\"short_id\\\":\", stringify(self.id().short()).escape_json(),"
-   "\",\\\"duration\\\":\","
-   "stringify(self.time().duration()).escape_json(),"
-   "\",\\\"user\\\":\", json(user),"
-   "\",\\\"current\\\":\", json(current_operation),"
-   "\",\\\"root\\\":\", json(root), \"}\\n\")")
-  "Template used to serialize `jj op log' entries as JSON lines.")
-
 (defvar consult-jj-op-log--last-count nil
   "Most recent count tier used by an operation-log session.")
 
@@ -191,32 +166,15 @@ non-nil, an explicit PREFIX requires confirmation."
     (when (or (null prefix)
               (not confirm)
               (y-or-n-p (format "%s %d entries? " verb count)))
-      (let ((root (consult-jj--root))
+      (let ((root (consult-jj-project-root))
             modified-p)
         (unwind-protect
             (dotimes (_ count)
-              (consult-jj-jj--run root command)
+              (consult-jj-jj-run root command)
               (setq modified-p t))
           (when modified-p
-            (let ((consult-jj--commit-modified-root root))
+            (let ((consult-jj-commit-modified-root root))
               (run-hooks 'consult-jj-commit-modified-hook))))))))
-
-(defun consult-jj-collect-operations (root count)
-  "Return structured operation-log entries collected in ROOT.
-COUNT must be a positive integer or the symbol `all'."
-  (unless (or (eq count 'all)
-              (and (integerp count) (> count 0)))
-    (user-error "consult-jj: Operation-log count must be positive or `all'"))
-  (mapcar
-   #'consult-jj-op-log--parse-operation
-   (split-string
-    (apply #'consult-jj-jj--run
-           root "op" "log" "--at-op=@" "--ignore-working-copy" "--no-graph"
-           (append
-            (when (integerp count)
-              (list "--limit" (number-to-string count)))
-            (list "--template" consult-jj-op-log--template)))
-    "\n" t)))
 
 ;;;###autoload
 (defun consult-jj-op-log (&optional prefix)
@@ -224,7 +182,7 @@ COUNT must be a positive integer or the symbol `all'."
 Without PREFIX, start at the first configured count tier.  A positive numeric
 PREFIX uses that exact count.  A universal PREFIX starts with all operations."
   (interactive "P")
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (count
           (cond
@@ -264,7 +222,7 @@ Outside the operation picker, reopen it one tier below the last used count."
 OPERATION may be an operation candidate or an operation string accepted by jj.
 Interactively, prompt for an operation when OPERATION is omitted."
   (interactive)
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (operation
           (or operation
@@ -273,7 +231,7 @@ Interactively, prompt for an operation when OPERATION is omitted."
                         root (car consult-jj-op-log-counts)))))
          (id (consult-jj-op-log--operation-id operation)))
     (when id
-      (setq id (consult-jj-op-log--exact-id root id))
+      (setq id (consult-jj-resolve-operation-id root id))
       (consult-jj-op-log--display-comparison
        root (list "op" "show" "--ignore-working-copy" "--no-graph" "--patch" id
                   "-T" "description ++ \"\\n\"")
@@ -288,17 +246,11 @@ Interactively, choose the two operations in order."
   (consult-jj-op-log--compare
    from to
    (lambda (root left right)
-     (setq left (consult-jj-op-log--exact-id root left)
-           right (consult-jj-op-log--exact-id root right))
+     (setq left (consult-jj-resolve-operation-id root left)
+           right (consult-jj-resolve-operation-id root right))
      (consult-jj-op-log--display-comparison
       root (list "op" "diff" "--ignore-working-copy" "--no-graph" "--patch" "--from" left "--to" right)
       left right consult-jj-op-diff-buffer-name))))
-
-(defun consult-jj-op-log--exact-id (root operation)
-  "Resolve symbolic OPERATION in ROOT to an exact ID for display."
-  (if (string-match-p (rx string-start (= 128 hex-digit) string-end) operation)
-      operation
-    (consult-jj-jj--run root "--at-operation" operation "op" "log" "--no-graph" "-n1" "-T" "id")))
 
 (defun consult-jj-op-log--mark-file (start commit root command from to)
   "Attach an Ediff comparison for COMMIT to the patch at START."
@@ -314,22 +266,21 @@ Interactively, choose the two operations in order."
     (put-text-property
      start end 'consult-jj-ediff
      (lambda ()
-       (require 'consult-jj-ediff)
-       (consult-jj-ediff--staged-comparison
+       (consult-jj-ediff-staged-comparison
         root command commit (consult-jj-hunk-old-path hunk) (consult-jj-hunk-new-path hunk)
         from to)))
     (goto-char end)))
 
 (defun consult-jj-op-log--display-comparison (root command from to name)
   "Display jj COMMAND from ROOT in buffer NAME with file-level Ediff."
-  (let* ((summary (consult-jj-jj--run root "config" "get" "templates.commit_summary"))
+  (let* ((summary (consult-jj-jj-run root "config" "get" "templates.commit_summary"))
          ;; An operation can change the same path in several commits. Frame the
          ;; full ID independently of the user's visible commit summary.
          (template (format "concat(\"\\0\", commit_id, \"\\0\", %s)" summary))
          (args (append command (list "--git" "--config"
                                      (concat "templates.commit_summary=" (json-serialize template))))))
     (with-temp-buffer
-      (insert (consult-jj-jj--stdout root args))
+      (insert (consult-jj-jj-stdout root args))
       (goto-char (point-min))
       (let (commit)
         (while (re-search-forward
@@ -339,11 +290,11 @@ Interactively, choose the two operations in order."
                  (replace-match "" t t))
                 (commit
                  (consult-jj-op-log--mark-file (line-beginning-position) commit root command from to)))))
-      (consult-jj--display-diff (buffer-string) name root #'consult-jj-op-mode))))
+      (consult-jj-display-diff (buffer-string) name root #'consult-jj-op-mode))))
 
 (defun consult-jj-op-log--compare (from to action)
   "Read missing FROM and TO operations and call ACTION with ROOT and their IDs."
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (operations
           (when (or (null from) (null to))
@@ -367,8 +318,7 @@ Interactively, choose the two operations in order."
 Prompt for missing operations as in `consult-jj-op-diff'.  Compare the
 file versions provided by `jj op diff', including changes outside @."
   (interactive)
-  (require 'consult-jj-ediff)
-  (consult-jj-op-log--compare from to #'consult-jj-ediff--operations))
+  (consult-jj-op-log--compare from to #'consult-jj-ediff-operations))
 
 ;;;###autoload
 (defun consult-jj-op-revert (&optional operation confirmed)
@@ -378,7 +328,7 @@ Interactively, prompt for an operation and ask for confirmation if
 `consult-jj-op-revert-confirm' is non-nil.
 With CONFIRMED non-nil, skip confirmation."
   (interactive)
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (operation
           (or operation
@@ -393,9 +343,9 @@ With CONFIRMED non-nil, skip confirmation."
                      "Revert operation %s (%s)? "
                      (consult-jj-op-log--operation-description operation)
                      (consult-jj-op-log--short-id operation)))))
-      (consult-jj-jj--run
+      (consult-jj-jj-run
        root "op" "revert" (consult-jj-op-log--operation-id operation))
-      (let ((consult-jj--commit-modified-root root))
+      (let ((consult-jj-commit-modified-root root))
         (run-hooks 'consult-jj-commit-modified-hook)))))
 
 ;;;###autoload
@@ -408,7 +358,7 @@ The restore uses the default scope of `jj op restore', including
 remote-tracking state.  The command runs
 `consult-jj-commit-modified-hook' after a successful restore."
   (interactive)
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (operation
           (or operation
@@ -423,9 +373,9 @@ remote-tracking state.  The command runs
                      "Restore entire repository state to operation %s (%s)? "
                      (consult-jj-op-log--operation-description operation)
                      (consult-jj-op-log--short-id operation)))))
-      (consult-jj-jj--run
+      (consult-jj-jj-run
        root "op" "restore" (consult-jj-op-log--operation-id operation))
-      (let ((consult-jj--commit-modified-root root))
+      (let ((consult-jj-commit-modified-root root))
         (run-hooks 'consult-jj-commit-modified-hook)))))
 
 (defun consult-jj-read-operation (operations &optional prompt)
@@ -444,7 +394,7 @@ COUNT is the active tier retained by that live session."
              (lambda ()
                (consult--read
                 (if live-root
-                    (consult-jj--live-candidate-collection
+                    (consult-jj-session-collection
                      candidates live-root 'op-log count
                      #'consult-jj-op-log--collect-session-operations
                      #'consult-jj-op-log--present-session-operations)
@@ -466,18 +416,10 @@ COUNT is the active tier retained by that live session."
 
 (defun consult-jj-op-log--move-count (step)
   "Move the current operation-log count by STEP, which must be 1 or -1."
-  (let* ((session
-          (cl-find-if
-           (lambda (candidate-session)
-             (and
-              (eq (consult-jj--candidate-session-view candidate-session)
-                  'op-log)
-              (eq (consult-jj--candidate-session-buffer candidate-session)
-                  (current-buffer))))
-           consult-jj--candidate-sessions))
+  (let* ((session (consult-jj-session-current 'op-log))
          (current
           (if session
-              (consult-jj--candidate-session-tier session)
+              (consult-jj-session-tier session)
             consult-jj-op-log--last-count))
          (next (and current
                     (consult-jj-op-log--adjacent-count current step))))
@@ -489,15 +431,7 @@ COUNT is the active tier retained by that live session."
                  (if (= step 1) "broadest" "narrowest"))
       (setq consult-jj-op-log--last-count next)
       (if session
-          (progn
-            (setf (consult-jj--candidate-session-tier session) next)
-            (funcall
-             (consult-jj--candidate-session-replace session)
-             (consult-jj-op-log--candidates
-              (funcall
-               consult-jj-op-log-function
-               (consult-jj--candidate-session-root session)
-               next))))
+          (consult-jj-session-set-tier session next)
         (consult-jj-op-log next))))
   nil)
 
@@ -550,49 +484,19 @@ COUNT is the active tier retained by that live session."
        (equal (consult-jj-op-log--operation-id operation) excluded-id))
      operations)))
 
-(defun consult-jj-op-log--inspect (operation-id root style)
-  "Return OPERATION-ID's summary or patch according to STYLE under ROOT."
-  (apply #'consult-jj-jj--run
-         root "op" "show" "--at-op=@" "--ignore-working-copy" operation-id
-         (when (eq style 'diff)
-           '("--no-graph" "--patch" "--git" "-T" "description ++ \"\\n\""))))
-
 (defun consult-jj-op-log--preview-state ()
   "Return the preview state selected by `consult-jj-op-log-preview-style'."
   (pcase consult-jj-op-log-preview-style
     ((or 'diff 'show)
      (let ((root default-directory)
-           (style consult-jj-op-log-preview-style))
-       (consult-jj--diff-preview-state
+           (patch (eq consult-jj-op-log-preview-style 'diff)))
+       (consult-jj-diff-preview-state
         (lambda (operation)
-          (consult-jj-op-log--inspect (consult-jj-operation-id operation) root style))
+          (consult-jj-operation-summary root (consult-jj-operation-id operation) patch))
         "*consult-jj-op-log-preview*" #'consult-jj-op-mode)))
     ('nil nil)
     (style
      (user-error "consult-jj: Invalid operation-log preview style `%s'" style))))
-
-(defun consult-jj-op-log--parse-operation (line)
-  "Parse one JSON operation-log record from LINE."
-  (let* ((record (json-parse-string line :object-type 'alist
-                                    :array-type 'list
-                                    :null-object nil
-                                    :false-object nil))
-         (operation (alist-get 'operation record))
-         (time (alist-get 'time operation)))
-    (consult-jj-operation-create
-     :id (alist-get 'id operation)
-     :short-id (alist-get 'short_id record)
-     :parent-ids (alist-get 'parents operation)
-     :description (alist-get 'description operation)
-     :time-start (alist-get 'start time)
-     :time-end (alist-get 'end time)
-     :duration (alist-get 'duration record)
-     :user (alist-get 'user record)
-     :workspace (alist-get 'workspace_name operation)
-     :attributes (alist-get 'attributes operation)
-     :snapshot-p (alist-get 'is_snapshot operation)
-     :current-p (alist-get 'current record)
-     :root-p (alist-get 'root record))))
 
 (defun consult-jj-op-log--collect-session-operations (root count _source-rev)
   "Collect operation-log entries under ROOT for COUNT."
@@ -603,7 +507,7 @@ COUNT is the active tier retained by that live session."
   "Present OPERATIONS as completion candidates."
   (consult-jj-op-log--candidates operations))
 
-(consult-jj--register-candidate-session-adapter
+(consult-jj-session-register-adapter
  'op-log
  #'consult-jj-op-log--collect-session-operations
  #'consult-jj-op-log--present-session-operations)
@@ -640,6 +544,85 @@ COUNT is the active tier retained by that live session."
   (or (null consult--narrow)
       (eq (get-text-property 0 'consult-jj-op-log-kind candidate)
           consult--narrow)))
+
+;;; Revision evolution
+
+(defcustom consult-jj-evolog-preview-style 'diff
+  "Preview the selected rewrite's patch, or disable preview with nil."
+  :type '(choice (const :tag "Diff" diff) (const :tag "None" nil))
+  :group 'consult-jj)
+
+(defcustom consult-jj-evolog-buffer-name "*consult-jj-evolog*"
+  "Buffer for viewing a historical version's patch."
+  :type 'string
+  :group 'consult-jj)
+
+(defun consult-jj-evolog--revision (revision)
+  "Return the revset for REVISION, pinning structured targets to their commit."
+  (if (stringp revision) revision
+    (let ((commit (pcase revision
+                    ((pred consult-jj-bookmark-p) (consult-jj-bookmark-target-commit revision))
+                    ((pred consult-jj-tag-p) (consult-jj-tag-target-commit revision))
+                    ((pred consult-jj-commit-p) revision))))
+      (unless commit (user-error "Select a revision with one commit target"))
+      (format "commit_id(%s)" (consult-jj-commit-id commit)))))
+
+(defun consult-jj-evolog--read (root entries prompt &optional exclude)
+  "Read one of ENTRIES under ROOT using PROMPT, omitting EXCLUDE from the rows."
+  (let ((rows
+         (cl-loop for entry in (remq exclude entries) for index from 0
+                  for fields = (list (substring (consult-jj-evolution-entry-commit-id entry) 0 12)
+                                     (consult-jj-evolution-entry-time entry)
+                                     (consult-jj-evolution-entry-description entry))
+                  collect (propertize (consult--tofu-append (string-join (delq nil fields) "  ") index)
+                                      'consult-jj-evolution-entry entry
+                                      'consult-jj-evolog-history entries
+                                      'consult-jj-history-index index
+                                      'consult--type (if (consult-jj-evolution-entry-snapshot-p entry)
+                                                         ?s ?o)))))
+    (unless rows (user-error "No other version to compare"))
+    (consult--read rows :prompt prompt :category 'consult-jj-evolution-entry
+                   :sort nil :require-match t
+                   :narrow (consult--type-narrow '((?s . "Snapshot") (?o . "Other")))
+                   :lookup (apply-partially #'consult--lookup-prop 'consult-jj-evolution-entry)
+                   :state (when consult-jj-evolog-preview-style
+                            (consult-jj-diff-preview-state
+                             (apply-partially #'consult-jj-evolution-patch root)
+                             "*consult-jj-evolog-preview*")))))
+
+(defun consult-jj-evolog-show (entry)
+  "Visit the rewrite patch of the historical version ENTRY."
+  (let ((root (consult-jj-project-root)))
+    (consult-jj-display-diff (consult-jj-evolution-patch root entry)
+                             consult-jj-evolog-buffer-name root)))
+
+(defun consult-jj-evolog-show-operation (entry)
+  "Visit the repository operation that recorded ENTRY."
+  (consult-jj-op-show (or (consult-jj-evolution-entry-operation-id entry)
+                          (user-error "This version has no recorded operation"))))
+
+(defun consult-jj-evolog-interdiff (from to history)
+  "Compare the patches of evolution entries FROM and TO.
+Choose TO from HISTORY when it is omitted."
+  (let* ((root (consult-jj-project-root))
+         (default-directory root))
+    (when-let* ((to (or to (consult-jj-evolog--read root history "Compare to version: " from))))
+      (consult-jj-display-diff
+       (consult-jj-evolution-interdiff root from to)
+       consult-jj-evolog-buffer-name root))))
+
+;;;###autoload
+(defun consult-jj-evolog (&optional revision)
+  "Browse versions of REVISION and display the selected version's patch.
+Interactively, use `@'.  With a prefix, choose a revision.
+REVISION can be a commit, bookmark, tag, or revset string.  Bookmark and
+tag candidates must carry a single commit target."
+  (interactive (list (when current-prefix-arg (consult-jj-read-revision))))
+  (let* ((root (consult-jj-project-root))
+         (default-directory root)
+         (entries (consult-jj-collect-evolution-entries root (consult-jj-evolog--revision (or revision "@")))))
+    (when-let* ((entry (and entries (consult-jj-evolog--read root entries "Evolution: "))))
+      (consult-jj-evolog-show entry))))
 
 (provide 'consult-jj-op-log)
 ;;; consult-jj-op-log.el ends here

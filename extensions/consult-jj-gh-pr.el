@@ -11,10 +11,17 @@
 
 ;;; Code:
 
-(require 'consult-jj)
+(require 'cl-lib)
+(require 'consult)
+(require 'consult-gh)
 (require 'json)
 (require 'map)
-(require 'consult-gh)
+(require 'seq)
+(require 'subr-x)
+(require 'consult-jj-core)
+(require 'consult-jj-git)
+(require 'consult-jj-queries)
+(require 'consult-jj-revision)
 
 ;; TODO consider just using `gh' or `glab' instead of the `consult-gh' dependency
 (defgroup consult-jj-gh-pr nil
@@ -52,17 +59,14 @@ On a commit with several bookmark names, prefer the bookmark named
 directly by the trunk alias or a unique main, master, or trunk bookmark.
 Return nil when no single destination can be identified."
   (ignore-error user-error
-    (let* ((commit (consult-jj-jj--parse-commit
-                    (consult-jj-jj--stdout
-                     root (list "--ignore-working-copy" "log" "--no-graph" "-r" "exactly(trunk(), 1)"
-                                "-T" consult-jj-jj--log-template))))
+    (let* ((commit (consult-jj-query-commit root "exactly(trunk(), 1)"))
            (refs (append (consult-jj-commit-local-refs commit)
                          (consult-jj-commit-remote-refs commit)))
            (names (seq-uniq (mapcar #'consult-jj-bookmark-name refs))))
       (if (length< names 2)
           (car names)
         (let* ((alias (string-trim
-                       (consult-jj-jj--run root "config" "get" "revset-aliases.'trunk()'")))
+                       (consult-jj-jj-run root "config" "get" "revset-aliases.'trunk()'")))
                (ref (cl-find alias refs :key #'consult-jj-bookmark-revision :test #'equal)))
           (if ref
               (consult-jj-bookmark-name ref)
@@ -73,7 +77,7 @@ Return nil when no single destination can be identified."
   "Return the first description line from the oldest commit in trunk()..@-.
 Run jj in ROOT.  Return nil when no title is available."
   (when-let* ((output (condition-case nil
-                          (consult-jj-jj--run
+                          (consult-jj-jj-run
                            root "--ignore-working-copy" "log" "--quiet" "--no-graph"
                            "-r" "roots(trunk()..@-)" "-n" "1" "-T" "description.first_line()")
                         (user-error nil)))
@@ -91,7 +95,7 @@ Run jj in ROOT.  Return nil when no title is available."
 
 (defun consult-jj-gh-pr--read-head-bookmark (root names)
   "Read one of the configured local head NAMES in ROOT."
-  (let* ((locals (consult-jj-bookmark--collect-local root))
+  (let* ((locals (consult-jj-bookmark-collect-local root))
          (bookmarks
           (mapcar (lambda (name)
                     (or (cl-find name locals :key #'consult-jj-bookmark-name :test #'equal)
@@ -103,7 +107,6 @@ Run jj in ROOT.  Return nil when no title is available."
   "Return the GitHub repository and head branch for ROOT.
 Use BOOKMARK when supplied.  Otherwise, when PROMPT is non-nil,
 read the branch directly from GitHub."
-  (require 'consult-gh)
   (let* ((default-directory root)
          (repo (or (consult-gh--get-repo-from-directory)
                    (when-let* ((choice (consult-gh-search-repos
@@ -278,17 +281,7 @@ With PROMPT or a prefix, choose a GitHub branch."
         (consult-gh-pr-mark-ready pr)
       (consult-gh-pr-mark-draft pr))))
 
-(defvar consult-jj-commit-map)
-(defvar embark-multitarget-actions)
-(defvar embark-around-action-hooks)
-(declare-function consult-jj-embark--single-commit-target "consult-jj-embark")
-
-(with-eval-after-load 'consult-jj-embark
-  (cl-pushnew #'consult-jj-gh-pr-create embark-multitarget-actions)
-  (cl-pushnew #'consult-jj-embark--single-commit-target
-              (alist-get #'consult-jj-gh-pr-create embark-around-action-hooks))
-  (unless (lookup-key consult-jj-commit-map (kbd "P"))
-    (define-key consult-jj-commit-map (kbd "P") #'consult-jj-gh-pr-create)))
+(consult-jj-register-commit-action "P" #'consult-jj-gh-pr-create)
 
 (provide 'consult-jj-gh-pr)
 ;;; consult-jj-gh-pr.el ends here

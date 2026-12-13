@@ -14,8 +14,10 @@
 
 ;;; Code:
 
-(require 'consult-jj-revset)
-(require 'consult-jj-jj)
+(require 'cl-lib)
+(require 'consult-jj-core)
+(require 'consult-jj-log)
+(require 'consult-jj-queries)
 
 (defconst consult-jj-capfs--identifier
   (let ((part "[[:alnum:]_*/]+"))
@@ -42,8 +44,8 @@
     (delete-dups
      (cl-loop for kind in '("bookmark" "tag")
               append (split-string
-                      (consult-jj-jj--run default-directory kind "list" "--all-remotes"
-                                          "--quiet" "--template" template)
+                      (consult-jj-jj-run default-directory kind "list" "--all-remotes"
+                                         "--quiet" "--template" template)
                       "\0" t)))))
 
 (defun consult-jj-capfs--bounds ()

@@ -17,7 +17,7 @@
     (cl-loop for source across sources
              for index from 0
              for item in (list (consult-jj--bookmark-candidate bookmark)
-                               (car (consult-jj-tag--candidates (list tag)))
+                               (car (consult-jj-tag-candidates (list tag)))
                                (consult-jj--commit-candidate commit 0))
              for expected in '("yx | Title" "yx | Title" "yx | Ada")
              for candidate = (car (consult--multi-format index source (list item)))
@@ -36,9 +36,9 @@
           '(consult-jj-annotate-commit-author consult-jj-annotate-commit-change-identity
                                               consult-jj-annotate-commit-tags))
          (consult-jj-annotation-separator " / ")
-         (annotate (consult-jj--annotator 'consult-jj-commit consult-jj-commit-annotations))
+         (annotate (consult-jj-annotator 'consult-jj-commit consult-jj-commit-annotations))
          (candidate (consult-jj--commit-candidate commit 0))
-         (history (car (consult-jj-log--file-history-candidates (list commit) "file"))))
+         (history (car (consult-jj-file-history--candidates (list commit) "file"))))
     (should (equal (get-text-property 0 'display candidate) "yx / Ada / v1\nTitle"))
     (should-not (funcall annotate candidate))
     (should (equal (string-trim (funcall annotate history)) "Ada / yx / v1"))
@@ -51,7 +51,7 @@
         (consult-jj-annotation-separator " | "))
     (cl-flet ((check (property object fields expected)
                 (let* ((candidate (propertize "row" property object))
-                       (annotate (consult-jj--annotator property fields)))
+                       (annotate (consult-jj-annotator property fields)))
                   (should (equal (string-trim (funcall annotate candidate)) expected))
                   (should-not (funcall annotate "missing")))))
       (check 'consult-jj-modified-file
@@ -72,8 +72,8 @@
 
 (ert-deftest consult-jj-annotations-bookmark-distances-are-opt-in ()
   (let ((calls 0))
-    (cl-letf (((symbol-function 'consult-jj-jj--run) (lambda (&rest _) ""))
-              ((symbol-function 'consult-jj-jj--collect-bookmark-working-copy-distances)
+    (cl-letf (((symbol-function 'consult-jj-jj-run) (lambda (&rest _) ""))
+              ((symbol-function 'consult-jj-jj-collect-bookmark-working-copy-distances)
                (lambda (&rest _) (cl-incf calls))))
       (consult-jj-collect-bookmarks default-directory)
       (let ((consult-jj-bookmark-annotations
