@@ -46,6 +46,7 @@
     (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
     (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
     (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "ca") #'consult-jj-conflict-accept-all)
     (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj modified-file candidates.")
@@ -57,6 +58,7 @@
     (define-key map (kbd "r") #'consult-jj-restore)
     (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
     (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "ca") #'consult-jj-conflict-accept-all)
     (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj modified-hunk candidates.")
@@ -89,6 +91,7 @@
     (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
     (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
     (define-key map (kbd "cl") #'consult-jj-conflict-accept-lower)
+    (define-key map (kbd "ca") #'consult-jj-conflict-accept-all)
     (define-key map (kbd "cr") #'consult-jj-conflict-restore)
     map)
   "Embark action map for consult-jj commit candidates.")
@@ -100,6 +103,7 @@
     (define-key map "h" #'consult-jj-conflicted-hunks)
     (define-key map "u" #'consult-jj-conflict-accept-upper)
     (define-key map "l" #'consult-jj-conflict-accept-lower)
+    (define-key map "a" #'consult-jj-conflict-accept-all)
     (define-key map "r" #'consult-jj-conflict-restore)
     map))
 
@@ -107,6 +111,7 @@
   (let ((map (make-sparse-keymap)))
     (define-key map "u" #'consult-jj-conflict-accept-upper)
     (define-key map "l" #'consult-jj-conflict-accept-lower)
+    (define-key map "a" #'consult-jj-conflict-accept-all)
     (define-key map "r" #'consult-jj-conflict-restore)
     map))
 
@@ -269,6 +274,7 @@
     consult-jj-conflicted-hunks
     consult-jj-conflict-accept-upper
     consult-jj-conflict-accept-lower
+    consult-jj-conflict-accept-all
     consult-jj-conflict-restore
     consult-jj-split
     consult-jj-squash
@@ -331,6 +337,7 @@
     (consult-jj-conflicted-hunks . consult-jj-embark--conflicted-hunks)
     (consult-jj-conflict-accept-upper . consult-jj-conflict--embark-targets)
     (consult-jj-conflict-accept-lower . consult-jj-conflict--embark-targets)
+    (consult-jj-conflict-accept-all . consult-jj-conflict--embark-targets)
     (consult-jj-conflict-restore . consult-jj-conflict--embark-targets)
     (consult-jj-modified-hunks . consult-jj-embark--file-hunks)
     (consult-jj-split . consult-jj-embark--change-targets)

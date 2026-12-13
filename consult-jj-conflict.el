@@ -85,6 +85,16 @@ TARGETS can be commits, conflicted or modified files, or conflict or diff hunks.
   (consult-jj-conflict--resolve 'lower targets))
 
 ;;;###autoload
+(defun consult-jj-conflict-accept-all (&optional targets)
+  "Keep all versions of conflict TARGETS as in `smerge-keep-all'.
+When called interactively, resolve the block at point in a working-copy file.
+TARGETS can be commits, conflicted or modified files, or conflict or diff hunks.
+See `consult-jj-conflict-modify-historical-conflict-confirm',
+`consult-jj-conflict-immutable-policy' and `consult-jj-commit-modified-hook'."
+  (interactive)
+  (consult-jj-conflict--resolve 'all targets))
+
+;;;###autoload
 (defun consult-jj-conflict-restore (&optional targets)
   "Restore unresolved conflict blocks for TARGETS.
 When called interactively, restore the block or recorded resolution at point.
@@ -716,7 +726,11 @@ Use HUNK when the target identifies a specific conflict block."
            (smerge-base-re (concat "^" (make-string width ?|) " \\(.*\\)\n"))
            (smerge-lower-re (concat "^" (make-string width ?=) "\n"))
            (smerge-end-re (concat "^" (make-string width ?>) " \\(.*\\)\n")))
-      (funcall (pcase side ('upper #'smerge-keep-upper) ('base #'smerge-keep-base) ('lower #'smerge-keep-lower))))
+      (funcall (pcase side
+                 ('upper #'smerge-keep-upper)
+                 ('base #'smerge-keep-base)
+                 ('lower #'smerge-keep-lower)
+                 ('all #'smerge-keep-all))))
     (if (string-suffix-p "\n" block) (buffer-string)
       (string-remove-suffix "\n" (buffer-string)))))
 
