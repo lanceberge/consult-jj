@@ -46,6 +46,21 @@
       (should (equal (consult-jj-git-test--id "@- & topic@origin")
                      (consult-jj-commit-commit-id target))))))
 
+(ert-deftest consult-jj-git-push-notifies-when-jj-creates-child ()
+  (consult-jj-git-test--with-remote
+    (consult-jj-git-test--jj "config" "set" "--repo"
+                             "revset-aliases.'immutable_heads()'" "remote_bookmarks()")
+    (consult-jj-git-test--jj "describe" "-m" "Ready to push")
+    (consult-jj-git-test--jj "bookmark" "create" "topic")
+    (let* ((target (car (consult-jj-collect-commits default-directory "@")))
+           notifications
+           (consult-jj-commit-modified-hook
+            (list (lambda () (push consult-jj--commit-modified-root notifications)))))
+      (consult-jj-git-push target)
+      (should (equal (consult-jj-git-test--id "@- & topic@origin")
+                     (consult-jj-commit-commit-id target)))
+      (should (equal notifications (list (consult-jj--root)))))))
+
 (ert-deftest consult-jj-git-push-creates-child-after-default-push ()
   (consult-jj-git-test--with-remote
     (consult-jj-git-test--jj "describe" "-m" "Published")
