@@ -87,7 +87,8 @@ Nil keeps directories, `prompt' asks about each, and t deletes them."
                  (const :tag "Delete eligible directories" t))
   :group 'consult-jj)
 
-(defcustom consult-jj-workspace-modified-hook nil
+(defcustom consult-jj-workspace-modified-hook
+  '(consult-jj-workspace--refresh-live-candidate-sessions)
   "Hook run after consult-jj successfully modifies workspace topology.
 The hook runs with no arguments."
   :type 'hook
@@ -490,9 +491,6 @@ otherwise read one attached workspace."
  'workspace
  #'consult-jj-workspace--collect-session-workspaces
  #'consult-jj-workspace--present-session-workspaces)
-
-(add-hook 'consult-jj-workspace-modified-hook
-          #'consult-jj-workspace--refresh-live-candidate-sessions)
 
 (defun consult-jj-annotate-workspace-root-state (workspace _candidate)
   "Return WORKSPACE's unavailable-root field, or nil."

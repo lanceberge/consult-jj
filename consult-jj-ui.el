@@ -51,6 +51,18 @@ integration extensions can use it to clear package-specific selection state."
   (setf (alist-get view consult-jj--candidate-session-adapters)
         (list collect present minibuffer-mode)))
 
+(defun consult-jj--prune-candidate-sessions (&optional closed)
+  "Drop CLOSED and sessions with dead buffers, stopping refresh when idle."
+  (setq consult-jj--candidate-sessions
+        (cl-delete-if
+         (lambda (session)
+           (or (eq session closed)
+               (not (buffer-live-p (consult-jj--candidate-session-buffer session)))))
+         consult-jj--candidate-sessions))
+  (unless consult-jj--candidate-sessions
+    (remove-hook 'consult-jj-commit-modified-hook
+                 #'consult-jj--refresh-live-candidate-sessions)))
+
 (defun consult-jj-session-collection
     (initial root view &optional tier collect present source-rev resolve-source)
   "Return a live Consult collection for INITIAL candidates under ROOT.
@@ -84,14 +96,16 @@ next refresh.  A nil result clears the rows until the source can be resolved."
                     (setq candidates replacement)
                     (consult-jj--replace-live-candidates
                      sink candidates input))))
-           (push session consult-jj--candidate-sessions)
            (when-let* ((adapter (alist-get view consult-jj--candidate-session-adapters))
                        (mode (nth 2 adapter)))
              (funcall mode 1))
+           (unless consult-jj--candidate-sessions
+             (add-hook 'consult-jj-commit-modified-hook
+                       #'consult-jj--refresh-live-candidate-sessions))
+           (push session consult-jj--candidate-sessions)
            nil)
           ('destroy
-           (setq consult-jj--candidate-sessions
-                 (delq session consult-jj--candidate-sessions))
+           (consult-jj--prune-candidate-sessions session)
            (funcall sink action))
           ((pred stringp)
            (setq input action)
@@ -109,12 +123,7 @@ next refresh.  A nil result clears the rows until the source can be resolved."
   "Refresh every registered candidate session under ROOT.
 Source collection is shared by sessions with equal collector, tier, and source
 interfaces."
-  (setq consult-jj--candidate-sessions
-        (cl-delete-if-not
-         (lambda (session)
-           (buffer-live-p
-            (consult-jj--candidate-session-buffer session)))
-         consult-jj--candidate-sessions))
+  (consult-jj--prune-candidate-sessions)
   (let ((sessions
          (cl-remove-if-not
           (lambda (session)
@@ -210,9 +219,6 @@ interfaces."
   (when consult-jj-commit-modified-root
     (consult-jj-session-refresh-once
      consult-jj-commit-modified-root)))
-
-(add-hook 'consult-jj-commit-modified-hook
-          #'consult-jj--refresh-live-candidate-sessions)
 
 (defun consult-jj-session-current (view)
   "Return the active session for VIEW in this buffer, or nil."

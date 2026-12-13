@@ -150,9 +150,6 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
   (pcase-let ((`(,parse . ,args) (consult-jj-log-data--log-query revset two-line)))
     (funcall parse (apply #'consult-jj-jj-run root args))))
 
-(defvar consult-jj-bookmark-collected-hook nil
-  "Functions called with collected bookmarks and their repository root.")
-
 (defun consult-jj-collect-bookmarks (root)
   "Return visible structured local and remote Jujutsu bookmarks in ROOT."
   (let ((bookmarks
@@ -167,9 +164,7 @@ The `default' REVSET uses Jujutsu's configured `revsets.log'."
       (setq bookmarks (cl-remove "git" bookmarks
                                  :key #'consult-jj-bookmark-remote
                                  :test #'equal)))
-    (consult-jj-bookmark-associate-remotes bookmarks)
-    (run-hook-with-args 'consult-jj-bookmark-collected-hook bookmarks root)
-    bookmarks))
+    (consult-jj-bookmark-associate-remotes bookmarks)))
 
 (defun consult-jj-jj-bookmark-stack-commit-ids (root)
   "Return bookmarked ancestors of @ in ROOT, newest first in log order."

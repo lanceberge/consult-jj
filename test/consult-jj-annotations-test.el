@@ -75,13 +75,14 @@
     (cl-letf (((symbol-function 'consult-jj-jj-run) (lambda (&rest _) ""))
               ((symbol-function 'consult-jj-jj-collect-bookmark-working-copy-distances)
                (lambda (&rest _) (cl-incf calls))))
-      (consult-jj-collect-bookmarks default-directory)
+      (consult-jj-bookmark-collect default-directory)
       (let ((consult-jj-bookmark-annotations
              '(consult-jj-annotate-bookmark-working-copy-distance)))
         (let ((consult-jj-annotations nil))
-          (consult-jj-collect-bookmarks default-directory))
-        (should (zerop calls))
+          (consult-jj-bookmark-collect default-directory))
         (consult-jj-collect-bookmarks default-directory)
+        (should (zerop calls))
+        (consult-jj-bookmark-collect default-directory)
         (should (= calls 1))))))
 
 (ert-deftest consult-jj-annotations-reader-metadata ()
