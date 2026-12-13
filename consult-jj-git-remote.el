@@ -14,6 +14,7 @@
 (require 'seq)
 (require 'url-parse)
 (require 'url-util)
+(require 'consult-jj-annotations)
 (require 'consult-jj-jj)
 (require 'consult-jj-log)
 (require 'consult-jj-session)
@@ -164,6 +165,8 @@ or visit Jujutsu's web URL for the remote."
                           (substitute-command-keys
                            "Git remote (\\<consult-jj-git-remote-minibuffer-map>\\[consult-jj-git-remote-add] to add): ")))
      :category 'consult-jj-git-remote
+     :annotate (consult-jj--annotator 'consult-jj-git-remote
+                                      consult-jj-remote-annotations)
      :require-match t :sort nil
      :keymap consult-jj-git-remote-minibuffer-map
      :lookup (apply-partially #'consult--lookup-prop 'consult-jj-git-remote)
@@ -260,11 +263,21 @@ or visit Jujutsu's web URL for the remote."
             (insert (consult-jj-bookmark-revision bookmark) "  "
                     (if (consult-jj-bookmark-tracked-p bookmark) "tracked" "untracked")
                     "  " (cond ((consult-jj-bookmark-conflicted-p bookmark) "(conflicted)")
-                               (commit (consult-jj-log--description commit))
+                               (commit (consult-jj--commit-subject commit))
                                (t "(no target)"))
                     "\n")))
       (insert "No bookmarks known locally\n"))
     (goto-char (point-min))))
+
+(defun consult-jj-annotate-remote-fetch-url (remote _candidate)
+  "Return the fetch URL of REMOTE."
+  (propertize (consult-jj-git-remote-fetch-url remote) 'face 'consult-jj-annotation-file-name))
+
+(defun consult-jj-annotate-remote-push-url (remote _candidate)
+  "Return the push URL of REMOTE if it differs from the fetch URL."
+  (when-let* ((url (consult-jj-git-remote-push-url remote))
+              ((not (equal url (consult-jj-git-remote-fetch-url remote)))))
+    (propertize (concat "push → " url) 'face 'consult-jj-annotation-file-name)))
 
 (provide 'consult-jj-git-remote)
 ;;; consult-jj-git-remote.el ends here

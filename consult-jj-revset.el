@@ -11,6 +11,7 @@
 
 ;;; Code:
 
+(require 'consult-jj-annotations)
 (require 'consult-jj-log)
 
 (defcustom consult-jj-revset-narrow-key "C-c C-n"
@@ -158,6 +159,8 @@ Completion at point within an operand uses the ordinary completion styles."
      (consult--async-pipeline (consult--async-throttle) #'consult-jj-revset--collection)
      :async-wrap #'consult-jj--async-wrap
      :prompt "Revset: " :category 'consult-jj-commit
+     :annotate (consult-jj--annotator 'consult-jj-commit
+                                      consult-jj-commit-annotations)
      :sort nil :require-match t :lookup #'consult-jj--lookup-commit
      :keymap (consult-jj-revset--keymap)
      :state (consult-jj--log-preview-state)

@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'consult)
+(require 'consult-jj-annotations)
 (require 'consult-jj-commit)
 (require 'consult-jj-jj)
 (require 'consult-jj-log)
@@ -112,6 +113,8 @@ When LIVE-ROOT is non-nil, register a refreshable tag session there."
          candidates)
        :prompt (or prompt "Jujutsu tags: ")
        :category 'consult-jj-tag
+       :annotate (consult-jj--annotator 'consult-jj-tag
+                                        consult-jj-tag-annotations)
        :require-match t
        :sort nil
        :lookup #'consult-jj-tag--lookup
@@ -182,6 +185,34 @@ When LIVE-ROOT is non-nil, register a refreshable tag session there."
     ('none nil)
     (style
      (user-error "consult-jj: Invalid tag preview style `%s'" style))))
+
+(defun consult-jj-annotate-tag-change-identity (tag _candidate)
+  "Return TAG's target change identity, or nil."
+  (when-let* ((commit (consult-jj-tag-target-commit tag)))
+    (when (or (consult-jj-commit-change-id-unique commit)
+              (consult-jj-commit-short-change-id commit))
+      (concat (consult-jj--commit-change-id commit)
+              (when (eq consult-jj-change-id-style 'unique)
+                (make-string (string-width (or (consult-jj-commit-change-id-remainder commit) ""))
+                             ?\s))))))
+
+(defun consult-jj-annotate-tag-target-state (tag _candidate)
+  "Return TAG's exceptional target state, or nil."
+  (cond
+   ((consult-jj-tag-conflicted-p tag)
+    (propertize "conflicted" 'face 'consult-jj-annotation-modified))
+   ((consult-jj-tag-targetless-p tag)
+    (propertize "targetless or deleted" 'face 'consult-jj-annotation-modified))))
+
+(defun consult-jj-annotate-tag-target-description (tag _candidate)
+  "Return the first line of TAG's captured target description, or nil."
+  (consult-jj-annotations--target-description (consult-jj-tag-target-commit tag)))
+
+(defun consult-jj-annotate-tag-commit-id (tag candidate)
+  "Return TAG's captured target commit ID, or nil.
+CANDIDATE is the original completion display string."
+  (when-let* ((commit (consult-jj-tag-target-commit tag)))
+    (consult-jj-annotate-commit-id commit candidate)))
 
 (provide 'consult-jj-tag)
 ;;; consult-jj-tag.el ends here

@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'consult)
+(require 'consult-jj-annotations)
 (require 'consult-jj-commit)
 (require 'consult-jj-session)
 
@@ -47,7 +48,18 @@ REMOTE-REFS lists the present remote copies of a local bookmark."
   working-copy-behind-count
   trunk-p)
 
-(defvar consult-jj-bookmark-collected-hook nil)
+(declare-function consult-jj-jj--collect-bookmark-working-copy-distances
+                  "consult-jj-jj" (bookmarks root))
+
+(defun consult-jj-bookmark--collect-distances (bookmarks root)
+  "Collect distances for BOOKMARKS in ROOT when that field is enabled."
+  (when (and consult-jj-annotations
+             (memq #'consult-jj-annotate-bookmark-working-copy-distance
+                   consult-jj-bookmark-annotations))
+    (consult-jj-jj--collect-bookmark-working-copy-distances bookmarks root)))
+
+(defvar consult-jj-bookmark-collected-hook '(consult-jj-bookmark--collect-distances)
+  "Functions called with collected bookmarks and their repository root.")
 
 (defun consult-jj-bookmark--associate-remotes (bookmarks)
   "Attach same-name remote refs to local BOOKMARKS and return BOOKMARKS."
@@ -176,6 +188,8 @@ Preserve input order for bookmarks on the same commit and outside the stack."
   (apply #'consult--read candidates
          :prompt (or prompt "Jujutsu bookmarks: ")
          :category 'consult-jj-bookmark
+         :annotate (consult-jj--annotator 'consult-jj-bookmark
+                                          consult-jj-bookmark-annotations)
          :sort nil
          :history '(:input consult--line-history)
          options))
@@ -273,6 +287,86 @@ Use PROMPT when a commit's bookmark must be selected."
                     (consult-jj-bookmark-name target))
                    (t (user-error "Select a local bookmark or commit"))))
            (ensure-list targets))))
+
+(defun consult-jj-annotate-bookmark-change-identity (bookmark _candidate)
+  "Return the change identity of BOOKMARK's target."
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (let ((identity (consult-jj--commit-revision-identity commit)))
+      (unless (string-empty-p identity) identity))))
+
+(defun consult-jj-annotate-bookmark-target-state (bookmark _candidate)
+  "Describe a conflicted or absent target for BOOKMARK."
+  (when-let* ((state (cond ((consult-jj-bookmark-conflicted-p bookmark)
+                            "bookmark conflict")
+                           ((consult-jj-bookmark-absent-p bookmark)
+                            (if (consult-jj-bookmark-remote bookmark)
+                                "unpushed"
+                              "deleted locally")))))
+    (propertize state 'face 'consult-jj-annotation-modified)))
+
+(defun consult-jj-annotate-bookmark-tracking (bookmark _candidate)
+  "Describe BOOKMARK's relationship to its tracking peers."
+  (unless (or (consult-jj-bookmark-conflicted-p bookmark)
+              (consult-jj-bookmark-absent-p bookmark))
+    (when-let* ((status
+                 (cond
+                  ((consult-jj-bookmark-remote bookmark)
+                   (if (consult-jj-bookmark-tracked-p bookmark)
+                       (consult-jj-bookmark--tracking-status bookmark nil)
+                     "untracked"))
+                  ((consult-jj-bookmark-tracking-refs bookmark)
+                   (mapconcat (lambda (ref)
+                                (consult-jj-bookmark--tracking-status ref t))
+                              (consult-jj-bookmark-tracking-refs bookmark) " · ")))))
+      (propertize status 'face 'consult-jj-annotation-value))))
+
+(defun consult-jj-bookmark--tracking-status (ref local-row)
+  "Format tracking counts for REF from the local perspective if LOCAL-ROW."
+  (let* ((remote-ahead (consult-jj-bookmark-tracking-ahead-count ref))
+         (remote-behind (consult-jj-bookmark-tracking-behind-count ref))
+         (ahead (consult-jj-bookmark--tracking-count
+                 (if local-row remote-behind remote-ahead)))
+         (behind (consult-jj-bookmark--tracking-count
+                  (if local-row remote-ahead remote-behind)))
+         (peer (if local-row (consult-jj-bookmark-remote ref)
+                 (consult-jj-bookmark-name ref))))
+    (cond ((and ahead behind) (format "%s ahead, %s behind %s" ahead behind peer))
+          (ahead (format "%s ahead of %s" ahead peer))
+          (behind (format "%s behind %s" behind peer))
+          (local-row (concat "tracks " peer))
+          (t "tracked"))))
+
+(defun consult-jj-bookmark--tracking-count (bounds)
+  "Return nonzero tracking BOUNDS as a count or lower bound."
+  (pcase bounds
+    (`(,lower ,upper)
+     (cond ((not (equal lower upper)) (format "%d+" lower))
+           ((> lower 0) (number-to-string lower))))))
+
+(defun consult-jj-annotate-bookmark-working-copy-distance (bookmark _candidate)
+  "Return the number of commits BOOKMARK is behind the working copy."
+  (when-let* ((count (consult-jj-bookmark-working-copy-behind-count bookmark))
+              ((> count 0)))
+    (propertize (format "%d behind @" count) 'face 'consult-jj-annotation-number)))
+
+(defun consult-jj-annotate-bookmark-target-description (bookmark _candidate)
+  "Return the subject of BOOKMARK's target."
+  (consult-jj-annotations--target-description (consult-jj-bookmark-target-commit bookmark)))
+
+(defun consult-jj-annotate-bookmark-commit-id (bookmark candidate)
+  "Return the commit ID of BOOKMARK's target for CANDIDATE."
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-annotate-commit-id commit candidate)))
+
+(defun consult-jj-annotate-bookmark-author (bookmark candidate)
+  "Return the author of BOOKMARK's target for CANDIDATE."
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-annotate-commit-author commit candidate)))
+
+(defun consult-jj-annotate-bookmark-timestamp (bookmark candidate)
+  "Return the age of BOOKMARK's target for CANDIDATE."
+  (when-let* ((commit (consult-jj-bookmark-target-commit bookmark)))
+    (consult-jj-annotate-commit-timestamp commit candidate)))
 
 (provide 'consult-jj-bookmark)
 ;;; consult-jj-bookmark.el ends here

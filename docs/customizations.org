@@ -34,3 +34,15 @@ from commits. This setting fills it automatically.
 
 =consult-jj= by default detects the latest bookmark in your commit stack to be the default
 bookmark to create a PR on. If you prefer different semantics, modify ==consult-jj-gh-pr-latest-bookmark-function==.
+
+** Annotations
+
+#+BEGIN_SRC emacs-lisp
+(setq consult-jj-bookmark-annotations
+      '(consult-jj-annotate-bookmark-change-identity
+        consult-jj-annotate-bookmark-target-description)
+      consult-jj-hunk-annotations nil)
+#+END_SRC
+
+Set =consult-jj-annotations= to =nil= to disable all annotations.
+=consult-jj-annotation-separator= controls spacing between fields.
