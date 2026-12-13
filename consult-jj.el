@@ -148,6 +148,7 @@ integration extensions can use it to clear package-specific selection state."
 (defvar consult-jj--commit-modified-root nil
   "Repository root for the current commit-modification notification.")
 
+(require 'consult-jj-annotations)
 (require 'consult-jj-core)
 (require 'consult-jj-diff-display)
 (require 'consult-jj-bookmark)
@@ -1061,6 +1062,8 @@ prompt for a source commit and browse the files introduced by that commit."
          :prompt "Modified files: "
          :async-wrap #'consult-jj--async-wrap
          :category 'consult-jj-modified-file
+         :annotate (consult-jj--annotator 'consult-jj-modified-file
+                                          consult-jj-file-annotations)
          :require-match t
          :sort nil
          :narrow '(:keys ((?c . "Conflicted"))
@@ -1150,6 +1153,8 @@ When HUNKS is supplied, browse those hunk candidates from one revision."
                     :prompt "Modified hunks: "
                     :async-wrap #'consult-jj--async-wrap
                     :category 'consult-jj-modified-hunk
+                    :annotate (consult-jj--annotator 'consult-jj-hunk
+                                                     consult-jj-hunk-annotations)
                     :require-match t
                     :sort nil
                     :lookup #'consult-jj--lookup-hunk

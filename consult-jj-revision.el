@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'consult)
+(require 'consult-jj-annotations)
 (require 'consult-jj-bookmark)
 (require 'consult-jj-log)
 (require 'consult-jj-session)
@@ -25,6 +26,9 @@
   '(:name "Bookmark"
           :narrow ?b
           :category consult-jj-bookmark
+          :annotate (lambda (candidate)
+                      (consult-jj--annotation candidate 'consult-jj-bookmark
+                                              consult-jj-bookmark-annotations))
           :items consult-jj-revision--bookmark-items
           :action consult-jj-revision--new-child)
   "Bookmark source used for revision selection.")
@@ -33,6 +37,9 @@
   '(:name "Tag"
           :narrow ?t
           :category consult-jj-tag
+          :annotate (lambda (candidate)
+                      (consult-jj--annotation candidate 'consult-jj-tag
+                                              consult-jj-tag-annotations))
           :items consult-jj-revision--tag-items
           :state consult-jj-revision--tag-preview-state
           :action consult-jj-revision--new-child)
@@ -42,6 +49,9 @@
   '(:name "Commit"
           :narrow ?c
           :category consult-jj-commit
+          :annotate (lambda (candidate)
+                      (consult-jj--annotation candidate 'consult-jj-commit
+                                              consult-jj-commit-annotations))
           :async consult-jj-revision--commit-collection
           :state consult-jj-revision--commit-preview-state
           :action consult-jj-revision--new-child)

@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'project)
+(require 'consult-jj-annotations)
 (require 'consult-jj-diff-display)
 (require 'consult)
 (require 'consult-jj-commit)
@@ -35,24 +36,6 @@ The `diff' style shows the selected commit and its patch.  The `none' style
 disables preview."
   :type '(choice (const :tag "Diff" diff)
                  (const :tag "None" none))
-  :group 'consult-jj)
-
-(defcustom consult-jj-change-id-style 'unique
-  "Change ID style used only in commit candidate presentation.
-The `unique' style shows Jujutsu's unique change ID prefix.  The `full' style
-also shows the remainder of Jujutsu's normal abbreviated display."
-  :type '(choice (const :tag "Unique prefix" unique)
-                 (const :tag "Full abbreviated display" full))
-  :group 'consult-jj)
-
-(defface consult-jj-change-id-unique
-  '((t :inherit font-lock-keyword-face))
-  "Face for Jujutsu's unique change ID prefix."
-  :group 'consult-jj)
-
-(defface consult-jj-change-id-remainder
-  '((t :inherit shadow))
-  "Face for the remainder of Jujutsu's abbreviated change ID."
   :group 'consult-jj)
 
 (make-obsolete-variable 'consult-jj-log-preview
@@ -227,6 +210,8 @@ Outside the log picker, reopen it one tier below the last used tier."
      :prompt (format "Commits for %s: " file)
      :async-wrap #'consult-jj--async-wrap
      :category 'consult-jj-file-history-entry
+     :annotate (consult-jj--annotator 'consult-jj-commit
+                                      consult-jj-commit-annotations)
      :require-match t
      :sort nil
      :narrow consult-jj-log--narrow
@@ -306,6 +291,8 @@ repository in `default-directory'."
      :prompt (or prompt "Jujutsu commits: ")
      :async-wrap #'consult-jj--async-wrap
      :category 'consult-jj-commit
+     :annotate (consult-jj--annotator 'consult-jj-commit
+                                      consult-jj-commit-annotations)
      :require-match t
      :sort nil
      :narrow consult-jj-log--narrow
@@ -326,70 +313,31 @@ repository in `default-directory'."
 
 (defun consult-jj--commit-candidate (commit index)
   "Build a completion candidate for COMMIT disambiguated by INDEX."
-  (let* ((description-display (consult-jj-log--description commit))
-         (one-line-display
-          (concat (or (consult-jj-commit-graph-prefix commit) "")
-                  description-display))
-         (candidate
-          (consult--tofu-append
-           (if consult-jj-commit-two-line-mode
-               description-display
-             one-line-display)
-           index))
-         (two-line-display
-          (and
-           consult-jj-commit-two-line-mode
-           (concat
-            (or (consult-jj-commit-two-line-graph-prefix commit) "")
-            (consult-jj--commit-revision-identity commit)
-            "\n"
-            (or (consult-jj-commit-two-line-graph-continuation commit) "")
-            description-display))))
-    (add-text-properties 0 1 (list 'consult-jj-commit commit) candidate)
-    (when two-line-display
-      (add-text-properties
-       0 (1- (length candidate))
-       (list 'display two-line-display
-             'consult-jj-two-line-display two-line-display)
-       candidate)
+  (let* ((subject (consult-jj--commit-subject commit))
+         (candidate (consult--tofu-append
+                     (if consult-jj-commit-two-line-mode
+                         subject
+                       (concat (consult-jj-commit-graph-prefix commit) subject))
+                     index)))
+    (put-text-property 0 1 'consult-jj-commit commit candidate)
+    (when consult-jj-commit-two-line-mode
+      ;; The graph header already includes the change identity.
+      (let* ((fields (consult-jj--annotation-fields
+                      commit candidate
+                      (remq #'consult-jj-annotate-commit-change-identity
+                            consult-jj-commit-annotations)))
+             (display (concat (consult-jj-commit-two-line-graph-prefix commit)
+                              (consult-jj--commit-revision-identity commit)
+                              (when fields (concat consult-jj-annotation-separator fields))
+                              "\n"
+                              (consult-jj-commit-two-line-graph-continuation commit)
+                              subject)))
+        (add-text-properties 0 (1- (length candidate))
+                             (list 'display display 'consult-jj-two-line-display display)
+                             candidate))
       (run-hook-with-args 'consult-jj-commit-two-line-candidate-hook
                           commit candidate))
     candidate))
-
-(defun consult-jj-log--description (commit)
-  "Return COMMIT's first description line for a completion candidate."
-  (let ((first-line
-         (car (split-string (consult-jj-commit-description commit) "\n"))))
-    (if (string-empty-p (or first-line ""))
-        "(no description set)"
-      first-line)))
-
-(defun consult-jj--commit-revision-identity (commit)
-  "Return COMMIT's styled contextual identity for candidate presentation."
-  (cond
-   ((consult-jj-commit-current-p commit) "@")
-   ((consult-jj-commit-parent-p commit) "@-")
-   (t (consult-jj--commit-change-id commit))))
-
-(defun consult-jj--commit-change-id (commit)
-  "Return COMMIT's styled candidate-only change ID."
-  (let* ((unique
-          (or (consult-jj-commit-change-id-unique commit)
-              (consult-jj-commit-short-change-id commit)
-              ""))
-         (remainder
-          (or (consult-jj-commit-change-id-remainder commit) ""))
-         (offset
-          (if (and (consult-jj-commit-divergent-p commit)
-                   (numberp (consult-jj-commit-change-offset commit)))
-              (format "/%d" (consult-jj-commit-change-offset commit))
-            "")))
-    (concat
-     (propertize unique 'face 'consult-jj-change-id-unique)
-     (if (eq consult-jj-change-id-style 'full)
-         (propertize remainder 'face 'consult-jj-change-id-remainder)
-       "")
-     (propertize offset 'face 'consult-jj-change-id-unique))))
 
 (defun consult-jj-log--collect-session-commits (root revset _source-rev)
   "Collect commit objects under ROOT for REVSET."
@@ -408,7 +356,7 @@ repository in `default-directory'."
            for entry = (consult-jj-file-history-entry-create
                         :commit commit :file file)
            for candidate = (consult--tofu-append
-                            (consult-jj-log--description commit) index)
+                            (consult-jj--commit-subject commit) index)
            do (add-text-properties
                0 1 (list 'consult-jj-file-history-entry entry
                          'consult-jj-commit commit) candidate)

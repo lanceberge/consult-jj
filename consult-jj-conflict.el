@@ -8,6 +8,7 @@
 
 ;;; Code:
 
+(require 'consult-jj-annotations)
 (require 'consult-jj-log)
 (require 'smerge-mode)
 (require 'subr-x)
@@ -940,6 +941,9 @@ Narrow with u SPC for unresolved or r SPC for resolved."
         rows default-directory (if hunks 'conflicted-hunk 'conflicted-file) paths
         #'consult-jj-conflict--refresh-files present (consult-jj-conflicted-file-source-rev (car files)))
        :prompt (if hunks "Conflicted hunks: " "Conflicted files: ") :category category
+       :annotate (consult-jj--annotator
+                  category (if hunks consult-jj-conflicted-hunk-annotations
+                             consult-jj-conflicted-file-annotations))
        :async-wrap #'consult-jj--async-wrap :sort nil :require-match t
        :state (consult-jj-conflict--file-state default-directory style)
        :narrow '(:keys ((?r . "Resolved") (?u . "Unresolved")) :predicate consult-jj-conflict--narrow)
@@ -1837,6 +1841,40 @@ start at the broadest configured log tier."
           (cons (cons this-command (plist-put settings :initial-narrow ?c))
                 consult--customize-alist)))
     (consult-jj-log prefix)))
+
+(defun consult-jj-conflict-hunk-state (hunk _candidate)
+  "Describe the resolution state of HUNK."
+  (pcase (consult-jj-conflicted-hunk-state hunk)
+    ('unresolved "Unresolved") ('upper "Resolved upper")
+    ('lower "Resolved lower") ('manual "Resolved manually")))
+
+(defun consult-jj-conflict-hunk-ordinal (hunk _candidate)
+  "Show the position of HUNK among conflicts in its file."
+  (format "%d of %d" (consult-jj-conflicted-hunk-ordinal hunk)
+          (length (consult-jj-conflicted-file-blocks (consult-jj-conflicted-hunk-file hunk)))))
+
+(defun consult-jj-conflict-file-state (file _candidate)
+  "Describe the resolution state of FILE."
+  (if (consult-jj-conflict--unresolved-p file) "Unresolved" "Resolved"))
+
+(defun consult-jj-conflict-file-count (file _candidate)
+  "Show the remaining and total conflict counts for FILE."
+  (unless (consult-jj-conflicted-file-unsupported file)
+    (let ((count (length (consult-jj-conflicted-file-blocks file)))
+          (receipt (consult-jj-conflicted-file-receipt file)))
+      (format "%d of %d unresolved" (if receipt (cl-count 'unresolved (consult-jj-conflict--receipt-states receipt))
+                                      count) count))))
+
+(defun consult-jj-conflict-file-sides (file _candidate)
+  "Show the number of sides of the conflict in FILE when known."
+  (when-let* ((sides (consult-jj-conflicted-file-sides file)))
+    (format "%d-sided" sides)))
+
+(defun consult-jj-conflict-file-details (file _candidate)
+  "Show any unsupported shape or description for FILE."
+  (when-let* ((details (delq nil (list (consult-jj-conflicted-file-unsupported file)
+                                       (consult-jj-conflicted-file-description file)))))
+    (string-join details " · ")))
 
 (provide 'consult-jj-conflict)
 ;;; consult-jj-conflict.el ends here

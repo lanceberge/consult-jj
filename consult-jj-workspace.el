@@ -16,6 +16,7 @@
 (require 'subr-x)
 (require 'diff-mode)
 (require 'consult)
+(require 'consult-jj-annotations)
 (require 'consult-jj-core)
 (require 'consult-jj-commit)
 (require 'consult-jj-jj)
@@ -149,6 +150,8 @@ When LIVE-ROOT is non-nil, register a refreshable workspace session there."
          candidates)
        :prompt (or prompt "Jujutsu workspaces: ")
        :category 'consult-jj-workspace
+       :annotate (consult-jj--annotator 'consult-jj-workspace
+                                        consult-jj-workspace-annotations)
        :require-match t
        :sort nil
        :lookup #'consult-jj-workspace--lookup
@@ -587,6 +590,14 @@ The record is JSON.  The root is a JSON string or a Jujutsu root error."
 
 (add-hook 'consult-jj-workspace-modified-hook
           #'consult-jj-workspace--refresh-live-candidate-sessions)
+
+(defun consult-jj-annotate-workspace-root-state (workspace _candidate)
+  "Return WORKSPACE's unavailable-root field, or nil."
+  (when-let* ((label
+               (pcase (consult-jj-workspace-error-state workspace)
+                 (:unrecorded "root unrecorded")
+                 (:unresolvable "root unavailable"))))
+    (propertize label 'face 'consult-jj-annotation-modified)))
 
 (provide 'consult-jj-workspace)
 ;;; consult-jj-workspace.el ends here
