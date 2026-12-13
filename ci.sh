@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 invocation_dir=$PWD
 cd "$(dirname "$0")"
 git init -q "$work"
-tar --exclude='*.elc' -cf - *.el extensions test | tar -xf - -C "$work"
+tar --exclude='*.elc' -cf - *.el extensions integrations test | tar -xf - -C "$work"
 cd "$work"
 curl -fsSLo elisp-check.el https://raw.githubusercontent.com/leotaku/elisp-check/master/elisp-check.el
 
@@ -52,7 +52,7 @@ run_version() {
 	echo "ert (Emacs $version)"
 	local batch=("$emacs" --init-directory="$work/ert-$version" -Q --batch -l package -f package-initialize)
 	"${batch[@]}" -f package-refresh-contents --eval "(mapc #'package-install '(consult embark vertico))" &&
-		"${batch[@]}" -L . -L extensions -l consult-jj-embark -l vertico \
+		"${batch[@]}" -L . -L extensions -L integrations -l consult-jj-embark -l vertico \
 			"${tests[@]}" -f ert-run-tests-batch-and-exit || status=1
 
 	if [[ $version == 31.1 ]]; then

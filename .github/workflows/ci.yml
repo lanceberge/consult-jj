@@ -59,5 +59,5 @@ jobs:
         run: |
           tests=()
           for file in test/*-test.el; do tests+=(-l "$file"); done
-          emacs -Q --batch -l package -f package-initialize -L . -L extensions \
+          emacs -Q --batch -l package -f package-initialize -L . -L extensions -L integrations \
             -l consult-jj-embark -l vertico "${tests[@]}" -f ert-run-tests-batch-and-exit

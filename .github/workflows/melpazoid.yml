@@ -23,6 +23,6 @@ jobs:
       - name: Run Melpazoid
         env:
           LOCAL_REPO: ${{ github.workspace }}
-          RECIPE: (consult-jj :fetcher github :repo "lanceberge/consult-jj")
+          RECIPE: (consult-jj :fetcher github :repo "lanceberge/consult-jj" :files (:defaults "extensions/consult-jj-*.el"))
           WARN_IS_ERROR: true
         run: make -C ~/melpazoid

@@ -24,7 +24,9 @@ Minibuffer-driven version control using [[https://github.com/jj-vcs/jj][Jujutsu]
 
 [[https://github.com/minad/consult][Consult]] is used as it provides a strong API for previewing minibuffer targets which is used across all of =consult-jj='s minibuffer menus. For example, =consult-jj-log= opens a preview buffer showing the diff of each commit.
 
-Embark integration is provided as an optional extension but is highly recommended.
+The main package includes optional features in =extensions/=, such as revset completion.
+The =integrations/= directory contains tools that need additional packages, including
+the recommended Embark integration.
 
 * Context
 
@@ -62,10 +64,9 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
   ;; If using vc
   :vc (:url "https://github.com/lanceberge/consult-jj" :rev :newest)
   ;; If using elpaca
-  ;; :ensure (:host github :repo "lanceberge/consult-jj" :files (:defaults "extensions/*.el"))
-  ;; :config (add-to-list 'load-path (expand-file-name "extensions" (file-name-directory (locate-library "consult-jj"))))
+  ;; :ensure (:host github :repo "lanceberge/consult-jj" :files (:defaults "extensions/*.el" "integrations/*.el"))
   ;; Or with straight.el
-  ;; :straight (:host github :repo "lanceberge/consult-jj" :branch "master" :files (:defaults "extensions/*.el"))
+  ;; :straight (:host github :repo "lanceberge/consult-jj" :branch "master" :files (:defaults "extensions/*.el" "integrations/*.el"))
   :bind
   ("C-c j/" . consult-jj-undo)
   ("C-c j_" . consult-jj-redo)
@@ -119,6 +120,13 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
         ("vf" . consult-jj-modified-files)
         ("vl" . consult-jj-log))
   :config
+  ;; Include subdirectories when loading directly from a checkout.
+  (let ((root (file-name-directory (locate-library "consult-jj"))))
+    (dolist (subdir '("extensions" "integrations"))
+      (let ((dir (expand-file-name subdir root)))
+        (when (file-directory-p dir)
+          (add-to-list 'load-path dir)))))
+
   ;; highly-recommended
   (require 'consult-jj-embark)
   (consult-jj-embark-mode 1)
@@ -207,7 +215,7 @@ Use a prefix argument to choose the branch on GitHub.
 =embark-act= on a commit with =P= to create a PR for it. This follows the same flow as =consult-jj-git-push=, then creates a PR.
 
 Install [[https://github.com/armindarvish/consult-gh][consult-gh]], authenticate the GitHub CLI with =gh auth login=, and
-make sure the package's =extensions/= directory is on your load path. For example:
+make sure the package's =integrations/= directory is on your load path. For example:
 
 #+BEGIN_SRC emacs-lisp
 (use-package consult-jj-gh-pr
