@@ -1,4 +1,4 @@
-;;; consult-jj-log.el --- Commit-log discovery for consult-jj -*- lexical-binding: t; -*-
+;;; consult-jj-log.el --- Commit log and revset readers -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron <@lanceberge>
 ;; Keywords: vc, tools, convenience
@@ -7,28 +7,19 @@
 
 ;;; Commentary:
 
-;; Structured commit-log discovery, ordered revset tiers, and commit selection.
+;; Format, preview and select commits by log tier or revset.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'subr-x)
-(require 'project)
-(require 'consult-jj-annotations)
-(require 'consult-jj-diff-display)
 (require 'consult)
-(require 'consult-jj-commit)
-(require 'consult-jj-jj)
-(require 'consult-jj-session)
-(require 'consult-jj-reader)
+(require 'diff-mode)
+(require 'subr-x)
+(require 'consult-jj-core)
+(require 'consult-jj-queries)
+(require 'consult-jj-ui)
 
-(declare-function consult-jj-view-diff-in-revision "consult-jj")
-
-(defcustom consult-jj-timemachine-preview-style 'contents
-  "Preview style for a file across its modifying commits."
-  :type '(choice (const :tag "File contents" contents)
-                 (const :tag "None" none))
-  :group 'consult-jj)
+;;; Commit presentation
 
 (defcustom consult-jj-log-preview-style 'diff
   "Preview style used by `consult-jj-read-commit'.
@@ -41,7 +32,295 @@ disables preview."
 (make-obsolete-variable 'consult-jj-log-preview
                         'consult-jj-log-preview-style "0.2.0")
 
-(defcustom consult-jj-log-function #'consult-jj-collect-commits
+(defcustom consult-jj-log-visit-function #'consult-jj-default-log-visit
+  "Function used by `consult-jj-log' to visit a selected commit.
+The function receives the selected full commit ID.  `default-directory' is
+dynamically bound to the repository root while the function runs."
+  :type 'function
+  :group 'consult-jj)
+
+(defcustom consult-jj-log-buffer-name "*consult-jj-show*"
+  "Name of the persistent buffer used to show a selected commit."
+  :type 'string
+  :group 'consult-jj)
+
+(defconst consult-jj-log-preview-buffer-name "*consult-jj-log-preview*"
+  "Base name of the temporary commit preview buffer.")
+
+(defconst consult-jj-commit-narrow
+  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
+           (?d . "Divergent") (?t . "Tagged"))
+          :predicate consult-jj-commit-display--narrow-p)
+  "Consult narrowing for commit candidates.")
+
+(defvar consult-jj-commit-two-line-candidate-hook nil)
+
+;;;###autoload
+(define-minor-mode consult-jj-commit-two-line-mode
+  "Present commit selector candidates on two physical rows.
+Toggling the global mode does not refresh an already open commit selector.
+The new presentation takes effect on the next commit read or ordinary
+candidate refresh."
+  :global t
+  :init-value nil
+  :group 'consult-jj)
+
+(defun consult-jj-default-log-visit (commit-id)
+  "Display COMMIT-ID and its diff in a persistent consult-jj buffer."
+  (consult-jj-commit-display--display-commit commit-id))
+
+(defun consult-jj-commit-display--narrow-p (candidate)
+  "Return non-nil if CANDIDATE matches the active narrowing key."
+  (let ((commit (get-text-property 0 'consult-jj-commit candidate)))
+    (pcase consult--narrow
+      (?b (or (consult-jj-commit-bookmarks commit)
+              (consult-jj-commit-remote-bookmarks commit)))
+      (?c (consult-jj-commit-conflicted-p commit))
+      (?d (consult-jj-commit-divergent-p commit))
+      (?t (consult-jj-commit-tags commit)))))
+
+(defun consult-jj--commit-candidate (commit index)
+  "Build a completion candidate for COMMIT disambiguated by INDEX."
+  (let* ((subject (consult-jj-commit-subject commit))
+         (candidate (consult--tofu-append
+                     (if consult-jj-commit-two-line-mode
+                         subject
+                       (concat (consult-jj-commit-graph-prefix commit) subject))
+                     index)))
+    (put-text-property 0 1 'consult-jj-commit commit candidate)
+    (when consult-jj-commit-two-line-mode
+      ;; The graph header already includes the change identity.
+      (let* ((fields (consult-jj-annotation-fields
+                      commit candidate
+                      (remq #'consult-jj-annotate-commit-change-identity
+                            consult-jj-commit-annotations)))
+             (display (concat (consult-jj-commit-two-line-graph-prefix commit)
+                              (consult-jj-format-revision-identity commit)
+                              (when fields (concat consult-jj-annotation-separator fields))
+                              "\n"
+                              (consult-jj-commit-two-line-graph-continuation commit)
+                              subject)))
+        (add-text-properties 0 (1- (length candidate))
+                             (list 'display display 'consult-jj-two-line-display display)
+                             candidate))
+      (run-hook-with-args 'consult-jj-commit-two-line-candidate-hook
+                          commit candidate))
+    candidate))
+
+(defun consult-jj-commit-candidates (commits)
+  "Build completion candidates for structured COMMITS in source order."
+  (cl-loop for commit in commits
+           for index from 0
+           collect (consult-jj--commit-candidate commit index)))
+
+(defun consult-jj-lookup-commit (selected candidates &rest _)
+  "Return the commit object for SELECTED from CANDIDATES."
+  (when-let* ((candidate (car (member selected candidates))))
+    (get-text-property 0 'consult-jj-commit candidate)))
+
+(defun consult-jj-log-preview-state ()
+  "Return the preview state selected by `consult-jj-log-preview-style'."
+  (pcase consult-jj-log-preview-style
+    ('diff
+     (consult-jj-commit-diff-preview-state))
+    ('none nil)
+    (style (user-error "consult-jj: Invalid log preview style `%s'" style))))
+
+(defun consult-jj-commit-diff-preview-state ()
+  "Return the commit patch preview used by log and tag readers."
+  (let ((root default-directory))
+    (consult-jj-buffer-preview-state
+     (lambda (commit) (consult-jj-commit-diff root (consult-jj-commit-id commit)))
+     consult-jj-log-preview-buffer-name #'diff-mode)))
+
+(defun consult-jj-commit-display--display-commit (commit-id)
+  "Render COMMIT-ID into the persistent log display buffer."
+  (consult-jj-display-buffer (consult-jj-commit-diff default-directory commit-id)
+                             consult-jj-log-buffer-name default-directory #'diff-mode))
+
+;;; Live revset queries
+
+(defcustom consult-jj-revset-narrow-key "C-c C-n"
+  "Prefix for Consult narrowing while typing a revset.
+Use the prefix followed by SPC to widen the list of commits."
+  :type 'key
+  :group 'consult-jj)
+
+(defun consult-jj-revset--keymap ()
+  "Keep spaces literal in expressions and widen with prefix followed by SPC."
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "SPC") #'self-insert-command)
+    (define-key map (kbd (concat consult-jj-revset-narrow-key " SPC"))
+                (lambda () (interactive) (consult-narrow nil)))
+    map))
+
+(define-minor-mode consult-jj-revset-minibuffer-mode
+  "Local mode for the revset expression minibuffer."
+  :lighter nil)
+
+(defun consult-jj-revset--diagnose (&optional message errorp)
+  "Replace the inline diagnostic with MESSAGE, marking jj's location for ERRORP."
+  (remove-overlays (point-min) (point-max) 'category 'consult-jj-revset-diagnostic)
+  (when message
+    (let ((note (make-overlay (point-max) (point-max))))
+      (overlay-put note 'category 'consult-jj-revset-diagnostic)
+      (overlay-put note 'after-string
+                   (propertize (concat "  " (car (split-string message "\n")))
+                               'face (if errorp 'error 'shadow) 'help-echo message)))
+    (when (and errorp (string-match "--> \\([0-9]+\\):\\([0-9]+\\)" message))
+      (let ((line (string-to-number (match-string 1 message)))
+            (column (string-to-number (match-string 2 message))))
+        (save-excursion
+          (goto-char (minibuffer-prompt-end))
+          (when (> line 1) (forward-line (1- line)))
+          (goto-char (min (line-end-position) (+ (point) column -1)))
+          ;; An error at EOF points just beyond the last input character.
+          (when (and (eobp) (> (point) (minibuffer-prompt-end))) (backward-char))
+          (let ((mark (make-overlay (point) (min (point-max) (1+ (point))))))
+            (overlay-put mark 'category 'consult-jj-revset-diagnostic)
+            (overlay-put mark 'face 'error)))))))
+
+(defun consult-jj-revset--publish (sink process parse output)
+  "Publish the completed PROCESS response to SINK using PARSE for its OUTPUT."
+  (condition-case err
+      (if (zerop (process-exit-status process))
+          (if-let* ((commits (funcall parse output)))
+              (funcall sink (consult-jj-commit-candidates commits))
+            (consult-jj-revset--diagnose "No matching commits."))
+        (consult-jj-revset--diagnose (string-trim output) t))
+    (error (consult-jj-revset--diagnose (error-message-string err) t)))
+  (funcall sink 'refresh))
+
+(defun consult-jj-revset--setup-completion ()
+  "Use the whole input as a query only when completing commit rows.
+Completion at point within an operand uses the ordinary completion styles."
+  (let ((styles completion-styles)
+        (defaults completion-category-defaults)
+        (overrides completion-category-overrides))
+    (consult--split-setup #'consult--split-none)
+    (setq-local completion-styles styles
+                completion-category-defaults defaults
+                completion-category-overrides
+                (cons '(consult-jj-commit (styles consult--split)) overrides))))
+
+(defun consult-jj-revset--collection (sink)
+  "Send commits from the current revset query to Consult's SINK."
+  (let (minibuffer active)
+    (cl-labels
+        ((cancel ()
+           (when active
+             (let ((process active))
+               (setq active nil)
+               (delete-process process))))
+         (finish (input process parse output)
+           (when (eq process active)
+             (setq active nil)
+             (with-current-buffer minibuffer
+               (when (equal input (minibuffer-contents-no-properties))
+                 (consult-jj-revset--publish sink process parse output))))))
+      (lambda (action)
+        (pcase action
+          ('setup
+           (setq minibuffer (current-buffer))
+           (consult-jj-revset--setup-completion)
+           (consult-jj-revset-minibuffer-mode 1)
+           (funcall sink action))
+          ('cancel (cancel) (funcall sink action))
+          ('destroy
+           (cancel)
+           (when minibuffer (with-current-buffer minibuffer (consult-jj-revset--diagnose)))
+           (setq minibuffer nil)
+           (funcall sink action))
+          ((pred stringp)
+           (when minibuffer
+             (with-current-buffer minibuffer
+               (consult-jj-revset--diagnose)
+               (funcall sink 'flush)
+               (funcall sink 'refresh)
+               (unless (string-empty-p action)
+                 (condition-case err
+                     (setq active (consult-jj-query-commits-async
+                                   action consult-jj-commit-two-line-mode
+                                   (apply-partially #'finish action)))
+                   (file-error (consult-jj-revset--diagnose (error-message-string err) t)))))))
+          (_ (funcall sink action)))))))
+
+(defvar consult-jj-revset--history nil
+  "History of revset expressions entered in the revset picker.")
+
+(defun consult-jj-read-revset-commit (&optional root)
+  "Read a revset in ROOT and return the selected matching commit."
+  (let ((default-directory
+         (file-name-as-directory (expand-file-name (or root (consult-jj-project-root)))))
+        (consult-narrow-key consult-jj-revset-narrow-key)
+        (consult-widen-key (concat consult-jj-revset-narrow-key " SPC")))
+    (consult--read
+     (consult--async-pipeline (consult--async-throttle) #'consult-jj-revset--collection)
+     :async-wrap #'consult-jj-session-async-wrap
+     :prompt "Revset: " :category 'consult-jj-commit
+     :annotate (consult-jj-annotator 'consult-jj-commit
+                                     consult-jj-commit-annotations)
+     :sort nil :require-match t :lookup #'consult-jj-lookup-commit
+     :keymap (consult-jj-revset--keymap)
+     :state (consult-jj-log-preview-state)
+     :narrow consult-jj-commit-narrow
+     :history '(:input consult-jj-revset--history))))
+
+;;;###autoload
+(defun consult-jj-revset ()
+  "Type a Jujutsu revset and select a matching commit to visit.
+The candidates update as you type.  Preview and visit behavior follow
+`consult-jj-log-preview-style' and `consult-jj-log-visit-function'."
+  (interactive)
+  (let ((default-directory (consult-jj-project-root)))
+    (when-let* ((commit (consult-jj-read-revset-commit default-directory)))
+      (funcall consult-jj-log-visit-function (consult-jj-commit-id commit)))))
+
+;;; Shared selection commands
+
+(defvar-local consult-jj--revset-selection-tag nil
+  "Catch tag of the commit or revision reader owning this minibuffer.")
+
+(defun consult-jj-choose-by-revset ()
+  "Type a revset and choose a commit to finish the original prompt.
+In a commit or revision minibuffer, use
+\\<consult-jj-commit-or-revision-minibuffer-mode-map>\\[consult-jj-choose-by-revset]."
+  (interactive)
+  (unless (and (minibufferp) consult-jj--revset-selection-tag)
+    (user-error "Choose by revset from a commit or revision minibuffer"))
+  (let ((enable-recursive-minibuffers t))
+    (when-let* ((commit (condition-case nil
+                            (consult-jj-read-revset-commit default-directory)
+                          (quit nil))))
+      (throw consult-jj--revset-selection-tag commit))))
+
+(defvar consult-jj-commit-or-revision-minibuffer-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-r") #'consult-jj-choose-by-revset)
+    map)
+  "Keymap shared by commit and revision minibuffers.")
+
+(define-minor-mode consult-jj-commit-or-revision-minibuffer-mode
+  "Enable shared selection commands in the current commit or revision minibuffer."
+  :lighter nil)
+
+(defun consult-jj-read-with-revset (reader &rest args)
+  "Call READER with ARGS or return a commit selected by revset."
+  (let ((tag (make-symbol "consult-jj-revset-selection")))
+    (catch tag
+      (minibuffer-with-setup-hook
+          (lambda ()
+            (setq consult-jj--revset-selection-tag tag)
+            (consult-jj-commit-or-revision-minibuffer-mode 1))
+        (apply reader args)))))
+
+;;; Log tiers and commit selection
+
+(defun consult-jj-log-collect (root revset)
+  "Collect commits in ROOT for REVSET using the current graph layout."
+  (consult-jj-collect-commits root revset consult-jj-commit-two-line-mode))
+
+(defcustom consult-jj-log-function #'consult-jj-log-collect
   "Function used to collect structured Commit candidates.
 The function receives the repository root and selected revset, then
 returns a list of `consult-jj-commit' objects."
@@ -65,37 +344,8 @@ should be ordered from narrowest to broadest."
                   (string :tag "Explicit revset")))
   :group 'consult-jj)
 
-(defcustom consult-jj-log-visit-function #'consult-jj-default-log-visit
-  "Function used by `consult-jj-log' to visit a selected commit.
-The function receives the selected full commit ID.  `default-directory' is
-dynamically bound to the repository root while the function runs."
-  :type 'function
-  :group 'consult-jj)
-
-(defcustom consult-jj-log-buffer-name "*consult-jj-show*"
-  "Name of the persistent buffer used to show a selected commit."
-  :type 'string
-  :group 'consult-jj)
-
-(defconst consult-jj--log-preview-buffer-name "*consult-jj-log-preview*"
-  "Base name of the temporary commit preview buffer.")
-
-(cl-defstruct (consult-jj-file-history-entry
-               (:constructor consult-jj-file-history-entry-create)
-               (:copier nil))
-  "A structured commit and repository-relative file in its history."
-  commit file)
-
 (defvar consult-jj--last-log-tier nil
   "Most recent revset tier used by a commit-log session.")
-
-(defconst consult-jj-log--narrow
-  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
-           (?d . "Divergent") (?t . "Tagged"))
-          :predicate consult-jj-log--narrow-p)
-  "Consult narrowing for commit candidates.")
-
-(defvar consult-jj-commit-two-line-candidate-hook nil)
 
 (defvar consult-jj-log-minibuffer-mode-map
   (let ((map (make-sparse-keymap)))
@@ -111,16 +361,6 @@ dynamically bound to the repository root while the function runs."
   :keymap consult-jj-log-minibuffer-mode-map)
 
 ;;;###autoload
-(define-minor-mode consult-jj-commit-two-line-mode
-  "Present commit selector candidates on two physical rows.
-Toggling the global mode does not refresh an already open commit selector.
-The new presentation takes effect on the next commit read or ordinary
-candidate refresh."
-  :global t
-  :init-value nil
-  :group 'consult-jj)
-
-;;;###autoload
 (defun consult-jj-log (&optional prefix)
   "Select and visit a Jujutsu commit from the current project's log.
 Type b SPC to narrow the log to commits with a local or remote bookmark.
@@ -129,7 +369,7 @@ Numeric prefixes have no meaning and signal a `user-error'."
   (interactive "P")
   (when (integerp prefix)
     (user-error "consult-jj: Numeric prefixes are not valid log tiers"))
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (revset
           (cond
@@ -140,46 +380,7 @@ Numeric prefixes have no meaning and signal a `user-error'."
           (funcall consult-jj-log-function root revset)))
     (setq consult-jj--last-log-tier revset)
     (when-let* ((selected (consult-jj-read-commit commits nil nil revset)))
-      (funcall consult-jj-log-visit-function (consult-jj--commit-id selected))))
-  nil)
-
-;;;###autoload
-(defun consult-jj-timemachine (&optional file prefix)
-  "Browse commits modifying FILE in the invoking Jujutsu repository.
-Select a commit to display the patch it introduced for FILE.
-The narrowing keys are the same as in `consult-jj-log'.
-Interactively, use the visited file.  With a universal PREFIX, choose a
-project file.  File previews start at the current line when possible."
-  (interactive (list nil current-prefix-arg))
-  (when (integerp prefix)
-    (user-error "consult-jj: Numeric prefixes are not valid for file history"))
-  (let* ((root (file-name-as-directory (expand-file-name (consult-jj--root))))
-         (default-directory root)
-         (chosen
-          (or file
-              (if prefix
-                  (let ((project (project-current t root)))
-                    (expand-file-name
-                     (completing-read "File: " (project-files project) nil t)
-                     (project-root project)))
-                (or buffer-file-name
-                    (user-error "consult-jj: Current buffer does not visit a file")))))
-         (absolute (expand-file-name chosen))
-         (_inside
-          (unless (file-in-directory-p absolute root)
-            (user-error "consult-jj: File is outside the invoking repository: %s"
-                        chosen)))
-         (relative (file-relative-name absolute root))
-         (commits (consult-jj-log--collect-file-history root nil relative)))
-    (if (null commits)
-        (message "No commits modified %s" relative)
-      (when-let* ((selected (consult-jj--read-file-history
-                             commits relative root)))
-        (let ((default-directory root))
-          (consult-jj-view-diff-in-revision
-           (consult-jj--commit-id
-            (consult-jj-file-history-entry-commit selected))
-           (consult-jj-file-history-entry-file selected))))))
+      (funcall consult-jj-log-visit-function (consult-jj-commit-id selected))))
   nil)
 
 ;;;###autoload
@@ -196,46 +397,12 @@ Outside the log picker, reopen it one tier below the last used tier."
   (interactive)
   (consult-jj-log--move-tier -1))
 
-(defun consult-jj--read-file-history (commits file root)
-  "Read a file-history entry for FILE from COMMITS under ROOT."
-  (let ((candidates (consult-jj-log--file-history-candidates commits file))
-        (default-directory root))
-    (consult--read
-     (consult-jj--live-candidate-collection
-      candidates root 'file-history nil
-      #'consult-jj-log--collect-file-history
-      (lambda (refreshed _root)
-        (consult-jj-log--file-history-candidates refreshed file))
-      file)
-     :prompt (format "Commits for %s: " file)
-     :async-wrap #'consult-jj--async-wrap
-     :category 'consult-jj-file-history-entry
-     :annotate (consult-jj--annotator 'consult-jj-commit
-                                      consult-jj-commit-annotations)
-     :require-match t
-     :sort nil
-     :narrow consult-jj-log--narrow
-     :lookup #'consult-jj-log--lookup-file-history
-     :history '(:input consult--line-history)
-     :state (consult-jj-log--file-preview-state root))))
-
-(defun consult-jj-default-log-visit (commit-id)
-  "Display COMMIT-ID and its diff in a persistent consult-jj buffer."
-  (consult-jj-log--display-commit commit-id))
-
 (defun consult-jj-log--move-tier (step)
   "Move the current commit-log tier by STEP, which must be 1 or -1."
-  (let* ((session
-          (cl-find-if
-           (lambda (candidate-session)
-             (and
-              (eq (consult-jj--candidate-session-view candidate-session) 'log)
-              (eq (consult-jj--candidate-session-buffer candidate-session)
-                  (current-buffer))))
-           consult-jj--candidate-sessions))
+  (let* ((session (consult-jj-session-current 'log))
          (current
           (if session
-              (consult-jj--candidate-session-tier session)
+              (consult-jj-session-tier session)
             consult-jj--last-log-tier))
          (tiers (if (= step 1)
                     consult-jj-log-revsets
@@ -250,14 +417,7 @@ Outside the log picker, reopen it one tier below the last used tier."
                  (if (= step 1) "broadest" "narrowest"))
       (setq consult-jj--last-log-tier next)
       (if session
-          (progn
-            (setf (consult-jj--candidate-session-tier session) next)
-            (funcall
-             (consult-jj--candidate-session-replace session)
-             (consult-jj--commit-candidates
-              (funcall consult-jj-log-function
-                       (consult-jj--candidate-session-root session)
-                       next))))
+          (consult-jj-session-set-tier session next)
         (consult-jj-log next))))
   nil)
 
@@ -273,7 +433,7 @@ repository in `default-directory'."
          (consult-jj-log-revsets
           (if (member tier consult-jj-log-revsets) consult-jj-log-revsets
             (cons tier consult-jj-log-revsets)))
-         (candidates (consult-jj--commit-candidates commits))
+         (candidates (consult-jj-commit-candidates commits))
          (default-candidate
           (and
            default
@@ -284,175 +444,36 @@ repository in `default-directory'."
                 (get-text-property 0 'consult-jj-commit candidate))
                (consult-jj-commit-commit-id default)))
             candidates))))
-    (consult-jj--read-with-revset
+    (consult-jj-read-with-revset
      #'consult--read
-     (consult-jj--live-candidate-collection
+     (consult-jj-session-collection
       candidates default-directory 'log tier)
      :prompt (or prompt "Jujutsu commits: ")
-     :async-wrap #'consult-jj--async-wrap
+     :async-wrap #'consult-jj-session-async-wrap
      :category 'consult-jj-commit
-     :annotate (consult-jj--annotator 'consult-jj-commit
-                                      consult-jj-commit-annotations)
+     :annotate (consult-jj-annotator 'consult-jj-commit
+                                     consult-jj-commit-annotations)
      :require-match t
      :sort nil
-     :narrow consult-jj-log--narrow
-     :lookup #'consult-jj--lookup-commit
+     :narrow consult-jj-commit-narrow
+     :lookup #'consult-jj-lookup-commit
      :default default-candidate
      :history '(:input consult--line-history)
-     :state (consult-jj--log-preview-state))))
-
-(defun consult-jj-log--narrow-p (candidate)
-  "Return non-nil if CANDIDATE matches the active narrowing key."
-  (let ((commit (get-text-property 0 'consult-jj-commit candidate)))
-    (pcase consult--narrow
-      (?b (or (consult-jj-commit-bookmarks commit)
-              (consult-jj-commit-remote-bookmarks commit)))
-      (?c (consult-jj-commit-conflicted-p commit))
-      (?d (consult-jj-commit-divergent-p commit))
-      (?t (consult-jj-commit-tags commit)))))
-
-(defun consult-jj--commit-candidate (commit index)
-  "Build a completion candidate for COMMIT disambiguated by INDEX."
-  (let* ((subject (consult-jj--commit-subject commit))
-         (candidate (consult--tofu-append
-                     (if consult-jj-commit-two-line-mode
-                         subject
-                       (concat (consult-jj-commit-graph-prefix commit) subject))
-                     index)))
-    (put-text-property 0 1 'consult-jj-commit commit candidate)
-    (when consult-jj-commit-two-line-mode
-      ;; The graph header already includes the change identity.
-      (let* ((fields (consult-jj--annotation-fields
-                      commit candidate
-                      (remq #'consult-jj-annotate-commit-change-identity
-                            consult-jj-commit-annotations)))
-             (display (concat (consult-jj-commit-two-line-graph-prefix commit)
-                              (consult-jj--commit-revision-identity commit)
-                              (when fields (concat consult-jj-annotation-separator fields))
-                              "\n"
-                              (consult-jj-commit-two-line-graph-continuation commit)
-                              subject)))
-        (add-text-properties 0 (1- (length candidate))
-                             (list 'display display 'consult-jj-two-line-display display)
-                             candidate))
-      (run-hook-with-args 'consult-jj-commit-two-line-candidate-hook
-                          commit candidate))
-    candidate))
+     :state (consult-jj-log-preview-state))))
 
 (defun consult-jj-log--collect-session-commits (root revset _source-rev)
   "Collect commit objects under ROOT for REVSET."
   (funcall consult-jj-log-function root (or revset 'default)))
 
-(defun consult-jj-log--collect-file-history (root _tier file)
-  "Collect COMMITS under ROOT whose introduced change modifies FILE."
-  (let* ((fileset (car (consult-jj-jj--exact-filesets (list file) root)))
-         (revset (format "all() & files(%s)" fileset)))
-    (funcall consult-jj-log-function root revset)))
-
-(defun consult-jj-log--file-history-candidates (commits file)
-  "Build file-history candidates from COMMITS and FILE in source order."
-  (cl-loop for commit in commits
-           for index from 0
-           for entry = (consult-jj-file-history-entry-create
-                        :commit commit :file file)
-           for candidate = (consult--tofu-append
-                            (consult-jj--commit-subject commit) index)
-           do (add-text-properties
-               0 1 (list 'consult-jj-file-history-entry entry
-                         'consult-jj-commit commit) candidate)
-           collect candidate))
-
-(defun consult-jj-log--lookup-file-history (selected candidates &rest _)
-  "Return SELECTED's file-history entry from CANDIDATES."
-  (when-let* ((candidate (car (member selected candidates))))
-    (get-text-property 0 'consult-jj-file-history-entry candidate)))
-
 (defun consult-jj-log--present-session-commits (commits _root)
   "Present COMMITS as completion candidates."
-  (consult-jj--commit-candidates commits))
+  (consult-jj-commit-candidates commits))
 
-(consult-jj--register-candidate-session-adapter
+(consult-jj-session-register-adapter
  'log
  #'consult-jj-log--collect-session-commits
  #'consult-jj-log--present-session-commits
  #'consult-jj-log-minibuffer-mode)
-
-(defun consult-jj--commit-candidates (commits)
-  "Build completion candidates for structured COMMITS in source order."
-  (cl-loop for commit in commits
-           for index from 0
-           collect (consult-jj--commit-candidate commit index)))
-
-(defun consult-jj--lookup-commit (selected candidates &rest _)
-  "Return the commit object for SELECTED from CANDIDATES."
-  (when-let* ((candidate (car (member selected candidates))))
-    (get-text-property 0 'consult-jj-commit candidate)))
-
-(defun consult-jj--log-preview-state ()
-  "Return the preview state selected by `consult-jj-log-preview-style'."
-  (pcase consult-jj-log-preview-style
-    ('diff
-     (consult-jj-log--diff-preview-state))
-    ('none nil)
-    (style (user-error "consult-jj: Invalid log preview style `%s'" style))))
-
-(defun consult-jj-log--file-preview-state (root)
-  "Return a transient preview state for file-history entries in ROOT."
-  (pcase consult-jj-timemachine-preview-style
-    ('none nil)
-    ('contents
-     (let ((preview (consult--buffer-preview))
-           (line (line-number-at-pos nil t))
-           (column (current-column))
-           buffer)
-       (lambda (action entry)
-         (when (and (eq action 'preview) entry)
-           (unless (buffer-live-p buffer)
-             (setq buffer
-                   (generate-new-buffer consult-jj--log-preview-buffer-name)))
-           (with-current-buffer buffer
-             (let ((inhibit-read-only t))
-               (erase-buffer)
-               (insert
-                (consult-jj-jj--run
-                 root "--ignore-working-copy" "file" "show" "--revision"
-                 (consult-jj--commit-id
-                  (consult-jj-file-history-entry-commit entry))
-                 "--" (consult-jj-file-history-entry-file entry))))
-             (setq default-directory root)
-             (fundamental-mode)
-             (let ((buffer-file-name
-                    (expand-file-name
-                     (consult-jj-file-history-entry-file entry) root)))
-               (set-auto-mode))
-             (font-lock-mode 1)
-             (font-lock-ensure)
-             (view-mode 1)
-             (goto-char (point-min))
-             (forward-line (1- line))
-             (move-to-column column)))
-         (funcall preview action
-                  (and (eq action 'preview) entry buffer))
-         (when (and (memq action '(exit return)) (buffer-live-p buffer))
-           (kill-buffer buffer)))))
-    (style
-     (user-error "consult-jj: Invalid file-history preview style `%s'" style))))
-
-(defun consult-jj-log--diff-preview-state ()
-  "Return the commit patch preview used by log and tag readers."
-  (let ((root default-directory))
-    (consult-jj--diff-preview-state
-     (lambda (commit) (consult-jj-log--commit-diff (consult-jj--commit-id commit) root))
-     consult-jj--log-preview-buffer-name)))
-
-(defun consult-jj-log--display-commit (commit-id)
-  "Render COMMIT-ID into the persistent log display buffer."
-  (consult-jj--display-diff (consult-jj-log--commit-diff commit-id default-directory)
-                            consult-jj-log-buffer-name default-directory))
-
-(defun consult-jj-log--commit-diff (commit-id root)
-  "Return the Git-format diff presentation of COMMIT-ID under ROOT."
-  (consult-jj-jj--run root "show" "--git" commit-id))
 
 (provide 'consult-jj-log)
 ;;; consult-jj-log.el ends here

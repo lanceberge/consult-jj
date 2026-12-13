@@ -14,7 +14,10 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'ediff-util)
 (require 'embark)
+(require 'seq)
+(require 'subr-x)
 (require 'consult-jj)
 
 (defun consult-jj-embark--timemachine (file)
@@ -336,10 +339,10 @@
 (defconst consult-jj-embark--around-action-hooks
   '((consult-jj-conflicted-files . consult-jj-embark--single-commit-target)
     (consult-jj-conflicted-hunks . consult-jj-embark--conflicted-hunks)
-    (consult-jj-conflict-accept-upper . consult-jj-conflict--embark-targets)
-    (consult-jj-conflict-accept-lower . consult-jj-conflict--embark-targets)
-    (consult-jj-conflict-accept-all . consult-jj-conflict--embark-targets)
-    (consult-jj-conflict-restore . consult-jj-conflict--embark-targets)
+    (consult-jj-conflict-accept-upper . consult-jj-embark--conflict-targets)
+    (consult-jj-conflict-accept-lower . consult-jj-embark--conflict-targets)
+    (consult-jj-conflict-accept-all . consult-jj-embark--conflict-targets)
+    (consult-jj-conflict-restore . consult-jj-embark--conflict-targets)
     (consult-jj-modified-hunks . consult-jj-embark--file-hunks)
     (consult-jj-split . consult-jj-embark--change-targets)
     (consult-jj-squash . consult-jj-embark--change-targets)
@@ -413,8 +416,6 @@
                thereis (get-text-property 0 category row))
       (user-error "Missing diff target on %s" row)))
 
-(declare-function consult-jj-ediff--operation-section "consult-jj-ediff")
-
 (defun consult-jj-embark--export-file (target)
   "Identify the file section containing export TARGET."
   (cond ((consult-jj-hunk-p target) (consult-jj-hunk-file-header target))
@@ -424,7 +425,7 @@
 (defun consult-jj-embark-export-diff (candidates)
   "Export the file or hunk CANDIDATES and leave the new diff buffer current."
   (let* ((context (get-text-property 0 'consult-jj-diff-context (car candidates)))
-         (root (or (nth 2 context) (consult-jj--root)))
+         (root (or (nth 2 context) (consult-jj-project-root)))
          (targets (cl-loop for row in candidates
                            for target = (consult-jj-embark--export-target row)
                            append (if (consult-jj-modified-file-p target)
@@ -433,13 +434,13 @@
          (patch
           (mapconcat
            (pcase-lambda (`(,file . ,selected))
-             (cond ((stringp file) (consult-jj-diff--hunk-section selected root context))
+             (cond ((stringp file) (consult-jj-diff-hunk-section selected root context))
                    ((consult-jj-conflicted-file-p file)
-                    (consult-jj-conflict--diff-section file selected))
-                   (t (consult-jj-ediff--operation-section file))))
+                    (consult-jj-conflict-diff-section file selected))
+                   (t (consult-jj-ediff-operation-section file))))
            (seq-group-by #'consult-jj-embark--export-file targets) "")))
-    (set-buffer (consult-jj--render-diff patch (generate-new-buffer "*consult-jj-export*")
-                                         root #'consult-jj-diff-mode))))
+    (set-buffer (consult-jj-render-diff patch (generate-new-buffer "*consult-jj-export*")
+                                        root #'consult-jj-diff-mode))))
 
 (defvar consult-jj-embark--installed-keymap-entries nil
   "Embark target map entries installed by `consult-jj-embark-mode'.")
@@ -482,6 +483,30 @@
     (setq-local embark-quit-after-action
                 (cons '(consult-jj-diff . t) embark-quit-after-action))))
 
+(defvar consult-jj-embark--installed-commit-keys nil
+  "Commit key bindings installed by the current mode activation.")
+
+(defun consult-jj-embark--install-action (action hook multitarget)
+  "Register HOOK for ACTION, enabling list dispatch when MULTITARGET is set."
+  (when (and multitarget (not (memq action embark-multitarget-actions)))
+    (push action embark-multitarget-actions)
+    (push action consult-jj-embark--installed-multitarget-actions))
+  (let ((entry (assq action embark-around-action-hooks)))
+    (unless (memq hook (cdr entry))
+      (unless entry
+        (setq entry (list action))
+        (push entry embark-around-action-hooks)
+        (push entry consult-jj-embark--installed-around-action-entries))
+      (push hook (cdr entry))
+      (push (cons action hook) consult-jj-embark--installed-around-action-hooks))))
+
+(defun consult-jj-embark--install-commit-action (key command)
+  "Install the single-commit COMMAND, preserving any existing binding of KEY."
+  (consult-jj-embark--install-action command #'consult-jj-embark--single-commit-target t)
+  (unless (lookup-key consult-jj-commit-map (kbd key))
+    (define-key consult-jj-commit-map (kbd key) command)
+    (push (cons key command) consult-jj-embark--installed-commit-keys)))
+
 (defun consult-jj-embark--enable ()
   "Register consult-jj target maps with Embark."
   (dolist (category consult-jj-embark--diff-categories)
@@ -505,23 +530,13 @@
         (push installed embark-keymap-alist)
         (push (copy-tree installed)
               consult-jj-embark--installed-keymap-entries))))
-  (dolist (registration consult-jj-embark--around-action-hooks)
-    (let* ((action (car registration))
-           (hook (cdr registration))
-           (entry (assq action embark-around-action-hooks)))
-      ;; List dispatch passes the selection as an argument and leaves prompts free.
-      (when (and (or (eq hook #'consult-jj-embark--commit-target)
-                     (memq action consult-jj-embark--multitarget-actions))
-                 (not (memq action embark-multitarget-actions)))
-        (push action embark-multitarget-actions)
-        (push action consult-jj-embark--installed-multitarget-actions))
-      (unless (memq hook (cdr entry))
-        (unless entry
-          (setq entry (list action))
-          (push entry embark-around-action-hooks)
-          (push entry consult-jj-embark--installed-around-action-entries))
-        (push hook (cdr entry))
-        (push action consult-jj-embark--installed-around-action-hooks))))
+  (pcase-dolist (`(,action . ,hook) consult-jj-embark--around-action-hooks)
+    (consult-jj-embark--install-action
+     action hook (or (eq hook #'consult-jj-embark--commit-target)
+                     (memq action consult-jj-embark--multitarget-actions))))
+  (add-hook 'consult-jj-commit-action-added-hook #'consult-jj-embark--install-commit-action)
+  (pcase-dolist (`(,key . ,command) consult-jj-commit-actions)
+    (consult-jj-embark--install-commit-action key command))
   (dolist (entry consult-jj-embark--default-actions)
     (unless (assq (car entry) embark-default-action-overrides)
       (let ((installed (copy-tree entry)))
@@ -557,11 +572,14 @@
   (dolist (action consult-jj-embark--installed-multitarget-actions)
     (setq embark-multitarget-actions
           (delq action embark-multitarget-actions)))
-  (dolist (action consult-jj-embark--installed-around-action-hooks)
+  (remove-hook 'consult-jj-commit-action-added-hook #'consult-jj-embark--install-commit-action)
+  (pcase-dolist (`(,key . ,command) consult-jj-embark--installed-commit-keys)
+    (when (eq command (lookup-key consult-jj-commit-map (kbd key)))
+      (define-key consult-jj-commit-map (kbd key) nil)))
+  (setq consult-jj-embark--installed-commit-keys nil)
+  (pcase-dolist (`(,action . ,hook) consult-jj-embark--installed-around-action-hooks)
     (when-let* ((entry (assq action embark-around-action-hooks)))
-      (setcdr entry
-              (delq (alist-get action consult-jj-embark--around-action-hooks)
-                    (cdr entry)))
+      (setcdr entry (delq hook (cdr entry)))
       (when (and (memq entry consult-jj-embark--installed-around-action-entries)
                  (null (cdr entry)))
         (setq embark-around-action-hooks
@@ -585,9 +603,9 @@
 (cl-defun consult-jj-embark--conflicted-hunks (&rest args &key type &allow-other-keys)
   (if (eq type 'consult-jj-commit)
       (apply #'consult-jj-embark--single-commit-target args)
-    (apply #'consult-jj-conflict--embark-targets args)))
+    (apply #'consult-jj-embark--conflict-targets args)))
 
-(cl-defun consult-jj-conflict--embark-targets
+(cl-defun consult-jj-embark--conflict-targets
     (&rest args &key run type candidates target &allow-other-keys)
   (let ((property (if (eq type 'consult-jj-modified-hunk) 'consult-jj-hunk type)))
     (apply run (plist-put (copy-sequence args) :candidates
@@ -673,7 +691,7 @@ the repository root itself."
            (plist-put
             (copy-sequence args)
             :target
-            (consult-jj--commit-id commit)))))
+            (consult-jj-commit-id commit)))))
 
 (cl-defun consult-jj-embark--revision-target
     (&rest args &key run target candidates &allow-other-keys)
@@ -849,8 +867,6 @@ the repository root itself."
 (defvar-local consult-jj-embark--pending-ediff-panel nil
   "Last control panel opened while this minibuffer remains active.")
 
-(declare-function ediff-recenter "ediff-util")
-
 (defun consult-jj-embark--schedule-ediff-focus (&optional panel)
   "Select PANEL after Embark restores its action window.
 On minibuffer exit, use its most recent pending panel."
@@ -892,8 +908,9 @@ On minibuffer exit, use its most recent pending panel."
         (apply #'consult-jj-embark--diff-targets
                (plist-put (copy-sequence args) :action
                           (lambda (files)
-                            (let ((default-directory consult-jj-diff--root))
-                              (funcall action files consult-jj-diff--from consult-jj-diff--to)))))
+                            (pcase-let ((`(,from ,to ,default-directory)
+                                         (consult-jj-diff-context)))
+                              (funcall action files from to)))))
       (apply run
              (plist-put (copy-sequence args) :candidates
                         (mapcar (lambda (row)
@@ -930,10 +947,7 @@ On minibuffer exit, use its most recent pending panel."
             (plist-put (copy-sequence args) :candidates targets)
             :action
             (lambda (selected)
-              (let ((consult-jj-diff--from (nth 0 context))
-                    (consult-jj-diff--to (nth 1 context))
-                    (consult-jj-diff--root (nth 2 context)))
-                (funcall action selected)))))))
+              (consult-jj-diff-call-with-context context action selected))))))
 
 (cl-defun consult-jj-embark--history-target
     (&rest args &key run type target &allow-other-keys)
@@ -1048,7 +1062,7 @@ Pass the adapted target set through ARGS to RUN."
                    (user-error
                     "consult-jj: Embark target has no file-history entry"))))
     (consult-jj-view-diff-in-revision
-     (consult-jj--commit-id (consult-jj-file-history-entry-commit entry))
+     (consult-jj-commit-id (consult-jj-file-history-entry-commit entry))
      (consult-jj-file-history-entry-file entry))))
 
 (defun consult-jj-embark-unload-function ()

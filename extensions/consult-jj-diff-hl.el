@@ -14,9 +14,10 @@
 
 ;;; Code:
 
-(require 'project)
 (require 'diff-hl)
-(require 'consult-jj)
+(require 'project)
+(require 'subr-x)
+(require 'consult-jj-core)
 
 (defvar consult-jj-diff-hl--installed-hook nil
   "Non-nil when the mode installed its repository-modified hook.")
@@ -66,7 +67,7 @@ For JJ projects, the default comparison starts at the first parent of `@'."
             (project (project-current nil dir)))
       (let ((diff-hl-reference-revision
              (string-trim
-              (consult-jj-jj--stdout
+              (consult-jj-jj-stdout
                (project-root project)
                '("--ignore-working-copy" "log" "--no-graph"
                  "-r" "first_parent(@)" "-T" "commit_id")))))
@@ -75,7 +76,7 @@ For JJ projects, the default comparison starts at the first parent of `@'."
 
 (defun consult-jj-diff-hl--refresh ()
   "Refresh Diff-HL buffers in the repository just modified by consult-jj."
-  (when consult-jj--commit-modified-root
+  (when consult-jj-commit-modified-root
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
         (let ((file buffer-file-name))
@@ -84,7 +85,7 @@ For JJ projects, the default comparison starts at the first parent of `@'."
                      (not (buffer-modified-p))
                      (file-exists-p file)
                      (file-in-directory-p
-                      file consult-jj--commit-modified-root))
+                      file consult-jj-commit-modified-root))
             (when-let* ((backend (vc-backend file)))
               (vc-state-refresh file backend)
               (diff-hl-update))))))))

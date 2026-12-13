@@ -7,7 +7,8 @@
 ;;; Code:
 
 (require 'ert)
-(require 'consult-jj-hunk)
+(require 'consult-jj-core)
+(require 'consult-jj-diff)
 
 (defun consult-jj-hunk-test--modified ()
   "Return a small supported `modified' hunk built by hand."

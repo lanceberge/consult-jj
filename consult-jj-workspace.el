@@ -12,28 +12,21 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'json)
-(require 'subr-x)
-(require 'diff-mode)
 (require 'consult)
-(require 'consult-jj-annotations)
+(require 'diff-mode)
+(require 'project)
+(require 'subr-x)
 (require 'consult-jj-core)
-(require 'consult-jj-commit)
-(require 'consult-jj-jj)
-(require 'consult-jj-session)
+(require 'consult-jj-queries)
+(require 'consult-jj-ui)
 
-(cl-defstruct (consult-jj-workspace
-               (:constructor consult-jj-workspace-create)
-               (:copier nil))
-  "One attached Jujutsu workspace candidate.
-NAME is its logical workspace name, ROOT is its absolute directory, and
-WORKING-COPY is its structured working-copy commit.  ERROR-STATE is nil for a
-healthy workspace, `:unrecorded' when Jujutsu has no recorded root, or
-`:unresolvable' when Jujutsu cannot resolve the recorded root."
-  name
-  root
-  working-copy
-  error-state)
+(defcustom consult-jj-workspace-annotations
+  '(consult-jj-annotate-workspace-root-state)
+  "Ordered field functions used to annotate workspace candidates.
+Each function receives a `consult-jj-workspace' object and the original
+completion candidate.  It returns one styled string, or nil to omit the field."
+  :type '(repeat function)
+  :group 'consult-jj)
 
 (defcustom consult-jj-workspace-preview-style 'diff
   "Preview style used by `consult-jj-read-workspace'.
@@ -104,31 +97,11 @@ The hook runs with no arguments."
   "*consult-jj-workspace-preview*"
   "Base name of the temporary workspace preview buffer.")
 
-(defconst consult-jj-workspace--list-template
-  (concat
-   "concat("
-   "\"{\\\"name\\\":\", stringify(name).escape_json(),"
-   "\",\\\"target\\\":\","
-   (consult-jj-jj--commit-record-template "target")
-   ", \"}\", \"\\t\", json(root), \"\\n\")")
-  "Template for a workspace JSON record and its root, separated by a tab.")
-
 (defvar consult-jj--workspace-modified-root nil
   "Invoking workspace root for the current workspace notification.")
 
 (defvar consult-jj-workspace--live-root nil
   "Invoking root registered by the current workspace reader, or nil.")
-
-(defun consult-jj-collect-workspaces (root)
-  "Return structured attached Jujutsu workspaces discovered under ROOT.
-Discovery does not snapshot or update any working copy."
-  (mapcar
-   #'consult-jj-workspace--parse
-   (split-string
-    (consult-jj-jj--run
-     root "--ignore-working-copy" "workspace" "list"
-     "--template" consult-jj-workspace--list-template)
-    "\n" t)))
 
 (defun consult-jj-read-workspace (workspaces &optional prompt)
   "Read and return one structured workspace from WORKSPACES, or nil.
@@ -143,15 +116,15 @@ When LIVE-ROOT is non-nil, register a refreshable workspace session there."
     (when candidates
       (consult--read
        (if live-root
-           (consult-jj--live-candidate-collection
+           (consult-jj-session-collection
             candidates live-root 'workspace nil
             #'consult-jj-workspace--collect-session-workspaces
             #'consult-jj-workspace--present-session-workspaces)
          candidates)
        :prompt (or prompt "Jujutsu workspaces: ")
        :category 'consult-jj-workspace
-       :annotate (consult-jj--annotator 'consult-jj-workspace
-                                        consult-jj-workspace-annotations)
+       :annotate (consult-jj-annotator 'consult-jj-workspace
+                                       consult-jj-workspace-annotations)
        :require-match t
        :sort nil
        :lookup #'consult-jj-workspace--lookup
@@ -177,7 +150,7 @@ candidate and the command is nil, return that candidate."
   "Browse attached Jujutsu workspaces in the current repository.
 Run `consult-jj-workspace-select-command' in the chosen workspace when set."
   (interactive)
-  (let* ((root (consult-jj--root))
+  (let* ((root (consult-jj-project-root))
          (default-directory root)
          (workspaces (funcall consult-jj-workspace-function root)))
     (if (null workspaces)
@@ -197,7 +170,7 @@ See `consult-jj-workspace-forget-delete-dir' for directory cleanup."
   (interactive (list nil (equal current-prefix-arg '(4))))
   (let* ((root
           (file-name-as-directory
-           (expand-file-name (consult-jj--root))))
+           (expand-file-name (consult-jj-project-root))))
          (targets
           (consult-jj-workspace--forget-targets targets current root))
          (approved-targets
@@ -207,7 +180,7 @@ See `consult-jj-workspace-forget-delete-dir' for directory cleanup."
              (consult-jj-workspace--forget-directories
               approved-targets root)))
         (apply
-         #'consult-jj-jj--run root "workspace" "forget"
+         #'consult-jj-jj-run root "workspace" "forget"
          (mapcar #'consult-jj-workspace-name approved-targets))
         (let ((failures
                (consult-jj-workspace--delete-directories directories))
@@ -225,19 +198,17 @@ See `consult-jj-workspace-forget-delete-dir' for directory cleanup."
            (expand-file-name
             (if workspace
                 (consult-jj-workspace--require-root workspace)
-              (consult-jj--root)))))
+              (consult-jj-project-root)))))
          (output
-          (consult-jj-jj--run root "workspace" "update-stale")))
+          (consult-jj-jj-run root "workspace" "update-stale")))
     (if (string-match-p "working copy is not stale" output)
         (message "%s" (string-trim output))
       (let ((consult-jj--workspace-modified-root root)
-            (consult-jj--commit-modified-root root)
-            (consult-jj--candidate-refresh-context (list nil)))
-        (run-hooks 'consult-jj-workspace-modified-hook)
-        (when
-            (string-match-p
-             "^Updated working copy to fresh commit " output)
-          (run-hooks 'consult-jj-commit-modified-hook)))))
+            (consult-jj-commit-modified-root root))
+        (if (string-match-p "^Updated working copy to fresh commit " output)
+            (consult-jj-session-run-hooks 'consult-jj-workspace-modified-hook
+                                          'consult-jj-commit-modified-hook)
+          (run-hooks 'consult-jj-workspace-modified-hook)))))
   nil)
 
 (defun consult-jj-workspace--require-root (workspace)
@@ -268,7 +239,7 @@ SPARSE-PATTERNS can be `copy', `full', or `empty'.  When nil, use
              "consult-jj: Invalid workspace sparse-pattern policy `%s'"
              policy)))
          (root (file-name-as-directory
-                (expand-file-name (consult-jj--root))))
+                (expand-file-name (consult-jj-project-root))))
          (workspace-name (read-string "Workspace name: "))
          (proposal
           (file-name-as-directory
@@ -284,16 +255,15 @@ SPARSE-PATTERNS can be `copy', `full', or `empty'.  When nil, use
                "Workspace directory: " nil proposal nil proposal))))))
     (make-directory
      (file-name-directory (directory-file-name destination)) t)
-    (consult-jj-jj--run
+    (consult-jj-jj-run
      root "workspace" "add"
      "--name" workspace-name
      "--sparse-patterns" (symbol-name policy)
      destination)
     (let ((consult-jj--workspace-modified-root root)
-          (consult-jj--commit-modified-root root)
-          (consult-jj--candidate-refresh-context (list nil)))
-      (run-hooks 'consult-jj-workspace-modified-hook)
-      (run-hooks 'consult-jj-commit-modified-hook))
+          (consult-jj-commit-modified-root root))
+      (consult-jj-session-run-hooks 'consult-jj-workspace-modified-hook
+                                    'consult-jj-commit-modified-hook))
     (when consult-jj-new-workspace-command
       (let ((default-directory destination))
         (call-interactively consult-jj-new-workspace-command))))
@@ -440,7 +410,7 @@ otherwise read one attached workspace."
 (defun consult-jj-workspace--refresh-live-candidate-sessions ()
   "Refresh live sessions under `consult-jj--workspace-modified-root'."
   (when consult-jj--workspace-modified-root
-    (consult-jj--refresh-candidate-sessions-once
+    (consult-jj-session-refresh-once
      (file-name-as-directory
       (expand-file-name consult-jj--workspace-modified-root)))))
 
@@ -475,7 +445,7 @@ otherwise read one attached workspace."
                  consult-jj-workspace--preview-buffer-name)))
         (condition-case error-data
             (consult-jj-workspace--render-diff
-             (consult-jj-workspace--diff workspace)
+             (consult-jj-workspace-diff workspace)
              buffer)
           (error
            (when (buffer-live-p buffer)
@@ -488,14 +458,6 @@ otherwise read one attached workspace."
                     buffer))
       (when (and (memq action '(exit return)) (buffer-live-p buffer))
         (kill-buffer buffer)))))
-
-(defun consult-jj-workspace--diff (workspace)
-  "Return the working-copy diff for WORKSPACE without snapshotting."
-  (consult-jj-jj--run
-   (consult-jj-workspace-root workspace)
-   "--ignore-working-copy" "diff" "--git" "--revision"
-   (consult-jj-commit-commit-id
-    (consult-jj-workspace-working-copy workspace))))
 
 (defun consult-jj-workspace--render-diff (diff buffer)
   "Render DIFF in BUFFER and return BUFFER."
@@ -524,66 +486,7 @@ otherwise read one attached workspace."
   (when-let* ((candidate (car (member selected candidates))))
     (get-text-property 0 'consult-jj-workspace candidate)))
 
-(defun consult-jj-workspace--parse (line)
-  "Parse the workspace record and root separated by a tab in LINE.
-The record is JSON.  The root is a JSON string or a Jujutsu root error."
-  (pcase-let* ((`(,record-json ,root-json)
-                (split-string line "\t"))
-               (record
-                (json-parse-string record-json :object-type 'alist
-                                   :array-type 'list
-                                   :null-object nil
-                                   :false-object nil))
-               (name (alist-get 'name record))
-               (error-state
-                (cond
-                 ((null root-json)
-                  (user-error
-                   "consult-jj: Malformed workspace record for `%s'"
-                   name))
-                 ((and (string-prefix-p "<Error:" root-json)
-                       (string-match-p
-                        "Workspace has no recorded path" root-json))
-                  :unrecorded)
-                 ((and (string-prefix-p "<Error:" root-json)
-                       (string-match-p
-                        "Failed to resolve workspace root" root-json))
-                  :unresolvable)
-                 ((string-prefix-p "<Error:" root-json)
-                  (user-error
-                   "consult-jj: Unexpected root error for workspace `%s': %s"
-                   name root-json))))
-               (root
-                (unless error-state
-                  (json-parse-string root-json)))
-               (target (alist-get 'target record))
-               (working-copy
-                (consult-jj-jj--commit-from-record target))
-               (_
-                (unless (or error-state
-                            (and (stringp root)
-                                 (file-name-absolute-p root)))
-                  (user-error
-                   "consult-jj: Workspace `%s' has malformed root data"
-                   name))))
-    (unless
-        (member
-         name
-         (consult-jj-commit-working-copy-workspaces working-copy))
-      (setf
-       (consult-jj-commit-working-copy-workspaces working-copy)
-       (append
-        (consult-jj-commit-working-copy-workspaces working-copy)
-        (list name))))
-    (consult-jj-workspace-create
-     :name name
-     :root (and root
-                (file-name-as-directory
-                 (expand-file-name root)))
-     :working-copy working-copy
-     :error-state error-state)))
-
-(consult-jj--register-candidate-session-adapter
+(consult-jj-session-register-adapter
  'workspace
  #'consult-jj-workspace--collect-session-workspaces
  #'consult-jj-workspace--present-session-workspaces)

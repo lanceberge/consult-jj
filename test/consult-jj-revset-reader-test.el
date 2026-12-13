@@ -34,61 +34,65 @@
 (ert-deftest consult-jj-revset-selects-outside-the-squash-destination-list ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
-    (consult-jj-jj--run root "git" "init")
-    (consult-jj-jj--run root "describe" "-m" "destination")
-    (consult-jj-jj--run root "new" "-m" "source")
-    (let* ((tip (car (consult-jj-collect-commits root "@")))
-           (expected (consult-jj-jj--resolve-single-revision "@-" root))
-           (consult-jj-commit-modified-hook nil))
-      (dolist (initial (list (list tip) nil))
-        (let ((consult-jj-log-function (lambda (_root _tier) initial))
-              actual)
-          (cl-letf (((symbol-function 'consult-jj-jj--commit-squash)
-                     (lambda (_source dest &rest _) (setq actual dest))))
-            (consult-jj-revset-reader-test--keys
-             "C-c C-r @ - C-e RET"
-             (lambda () (consult-jj-commit-squash tip nil 'destination root))))
-          (should (equal actual expected)))))))
+                           (consult-jj-jj-run root "git" "init")
+                           (consult-jj-jj-run root "describe" "-m" "destination")
+                           (consult-jj-jj-run root "new" "-m" "source")
+                           (let* ((tip (car (consult-jj-collect-commits root "@")))
+                                  (expected (consult-jj-jj-resolve-single-revision "@-" root))
+                                  (consult-jj-commit-modified-hook nil))
+                             (dolist (initial (list (list tip) nil))
+                               (let ((consult-jj-log-function (lambda (_root _tier) initial))
+                                     actual)
+                                 (cl-letf (((symbol-function 'consult-jj-jj-commit-squash)
+                                            (lambda (_source dest &rest _)
+                                              (setq actual dest)
+                                              (cons dest 0))))
+                                   (consult-jj-revset-reader-test--keys
+                                    "C-c C-r @ - C-e RET"
+                                    (lambda () (consult-jj-commit-squash tip nil 'destination root))))
+                                 (should (equal actual expected)))))))
 
 (ert-deftest consult-jj-revset-chooses-a-rebase-destination-with-only-bookmarks ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
-    (consult-jj-jj--run root "git" "init")
-    (consult-jj-jj--run root "new" "-m" "source")
-    (let ((consult-jj-revision-sources
-           '((:name "Bookmarks" :category consult-jj-bookmark :items ("elsewhere"))))
-          (consult-jj-commit-modified-hook nil)
-          (expected (consult-jj-jj--resolve-single-revision "@-" root))
-          actual)
-      (cl-letf (((symbol-function 'consult-jj-jj--rebase)
-                 (lambda (_source dest &rest _) (setq actual dest))))
-        (consult-jj-revset-reader-test--keys
-         "C-c C-r @ - C-e RET"
-         (lambda () (consult-jj-rebase-onto "@" nil root 'revision))))
-      (should (equal actual expected)))))
+                           (consult-jj-jj-run root "git" "init")
+                           (consult-jj-jj-run root "new" "-m" "source")
+                           (let ((consult-jj-revision-sources
+                                  '((:name "Bookmarks" :category consult-jj-bookmark :items ("elsewhere"))))
+                                 (consult-jj-commit-modified-hook nil)
+                                 (expected (consult-jj-jj-resolve-single-revision "@-" root))
+                                 actual)
+                             (cl-letf (((symbol-function 'consult-jj-jj-rebase)
+                                        (lambda (_source dest &rest _)
+                                          (setq actual dest)
+                                          (cons dest 0))))
+                               (consult-jj-revset-reader-test--keys
+                                "C-c C-r @ - C-e RET"
+                                (lambda () (consult-jj-rebase-onto "@" nil root 'revision))))
+                             (should (equal actual expected)))))
 
 (ert-deftest consult-jj-revset-runs-the-standalone-revision-commit-action-once ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
-    (consult-jj-jj--run root "git" "init")
-    (let* ((default-directory root)
-           (project-find-functions (list (lambda (dir) (cons 'transient dir))))
-           called
-           (commit-source (list :name "My commits" :category 'consult-jj-commit
-                                :items '("different commit")
-                                :action (lambda (commit)
-                                          (push (consult-jj-commit-commit-id commit) called))))
-           (consult-jj-revision-sources (list commit-source))
-           (expected (consult-jj-jj--resolve-single-revision "@" root)))
-      (consult-jj-revset-reader-test--keys "C-c C-r @ C-e RET" #'consult-jj-revision)
-      (should (equal called (list expected))))))
+                           (consult-jj-jj-run root "git" "init")
+                           (let* ((default-directory root)
+                                  (project-find-functions (list (lambda (dir) (cons 'transient dir))))
+                                  called
+                                  (commit-source (list :name "My commits" :category 'consult-jj-commit
+                                                       :items '("different commit")
+                                                       :action (lambda (commit)
+                                                                 (push (consult-jj-commit-commit-id commit) called))))
+                                  (consult-jj-revision-sources (list commit-source))
+                                  (expected (consult-jj-jj-resolve-single-revision "@" root)))
+                             (consult-jj-revset-reader-test--keys "C-c C-r @ C-e RET" #'consult-jj-revision)
+                             (should (equal called (list expected))))))
 
 (ert-deftest consult-jj-revset-quit-restores-the-outer-commit-or-revision-selection ()
   (let* ((one (consult-jj-commit-create :description "target one" :bookmarks '("one") :commit-id "1"))
          (two (consult-jj-commit-create :description "target two" :bookmarks '("two") :commit-id "2"))
          (consult-jj-revision-sources
           '((:name "Bookmarks" :narrow ?b :category consult-jj-bookmark
-             :items ("target one" "target two"))))
+                   :items ("target one" "target two"))))
          (readers (list (lambda () (consult-jj-read-commit (list one two)))
                         (lambda () (consult-jj-read-revision nil default-directory)))))
     (dolist (reader readers)
@@ -129,16 +133,16 @@
 (ert-deftest consult-jj-revset-lets-the-log-visit-a-commit-beyond-its-tier ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
-    (let* ((default-directory root)
-           (project-find-functions (list (lambda (dir) (cons 'transient dir))))
-           (consult-jj-log-revsets '("none()" "@-"))
-           visited
-           (consult-jj-log-visit-function (lambda (id) (push id visited))))
-      (consult-jj-jj--run root "git" "init")
-      (consult-jj-jj--run root "new" "-m" "tip")
-      (consult-jj-revset-reader-test--keys
-       "M-+ C-c C-r C-g M-- C-c C-r @ - C-e RET" #'consult-jj-log)
-      (should (equal visited (list (consult-jj-jj--resolve-single-revision "@-" root)))))))
+                           (let* ((default-directory root)
+                                  (project-find-functions (list (lambda (dir) (cons 'transient dir))))
+                                  (consult-jj-log-revsets '("none()" "@-"))
+                                  visited
+                                  (consult-jj-log-visit-function (lambda (id) (push id visited))))
+                             (consult-jj-jj-run root "git" "init")
+                             (consult-jj-jj-run root "new" "-m" "tip")
+                             (consult-jj-revset-reader-test--keys
+                              "M-+ C-c C-r C-g M-- C-c C-r @ - C-e RET" #'consult-jj-log)
+                             (should (equal visited (list (consult-jj-jj-resolve-single-revision "@-" root)))))))
 
 (provide 'consult-jj-revset-reader-test)
 ;;; consult-jj-revset-reader-test.el ends here
