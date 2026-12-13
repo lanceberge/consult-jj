@@ -195,14 +195,13 @@ Return a string to display, or nil to omit the field."
                    consult-jj-bookmark-annotations))
     (consult-jj-jj-collect-bookmark-working-copy-distances bookmarks root)))
 
-(add-hook 'consult-jj-bookmark-collected-hook #'consult-jj-bookmark--collect-distances)
-
 (defun consult-jj-bookmark-collect (root)
   "Collect bookmarks in ROOT with their known remote copies."
   (let ((bookmarks (funcall consult-jj-bookmark-function root)))
-    (if (eq consult-jj-bookmark-function #'consult-jj-collect-bookmarks)
-        bookmarks
-      (consult-jj-bookmark-associate-remotes bookmarks))))
+    (unless (eq consult-jj-bookmark-function #'consult-jj-collect-bookmarks)
+      (consult-jj-bookmark-associate-remotes bookmarks))
+    (consult-jj-bookmark--collect-distances bookmarks root)
+    bookmarks))
 
 (defun consult-jj-bookmark-collect-local (root)
   "Return local bookmarks in ROOT with their associated remote refs."
