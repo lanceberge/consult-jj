@@ -312,6 +312,7 @@ Then, =embark-act= on those and hit:
 |-----+-----------------------------------------|
 | u   | Accept the upper region of the conflict |
 | l   | Accept the lower region of the conflict |
+| a   | Accept both regions of the conflict     |
 | r   | Restore a previous resolution decision  |
 
 *** Conflicts in previous commits
@@ -320,7 +321,7 @@ Then, =embark-act= on those and hit:
 
 You can see conflicted commits by running =consult-jj-log= and using the Marginalia annotations to guide you, by narrowing with =c SPC= to only conflicted commits, or by running =consult-jj-conflicted-commits=.
 
-From =consult-jj-log==, you can hit =cl= to accept all lower regions in conflicts, or =cu= for upper. Though you will generally want a mix of accepting lower vs. upper regions. In this case, you can hit =ch= or =cf= to view modified hunks or files, then on those via =u=, =l=, and =r= as described above.
+From =consult-jj-log==, you can hit =cl= to accept all lower regions in conflicts, =ca= for all, or =cu= for upper. Though you will generally want a mix of accepting lower vs. upper regions. In this case, you can hit =ch= or =cf= to view modified hunks or files, then on those via =u=, =a=, =l=, and =r= as described above.
 
 ** Interacting With Bookmarks, Pushing Changes
 

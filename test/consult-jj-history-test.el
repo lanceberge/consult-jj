@@ -763,16 +763,34 @@
             (should-not (string-search "example" (buffer-string))))
         (kill-buffer buffer)))))
 
+(defun consult-jj-history-test--conflicts (root middle)
+  "Create two conflicts separated by MIDDLE in ROOT."
+  (with-temp-file "example" (insert "base first" middle "base last\n"))
+  (consult-jj-jj--run root "new")
+  (with-temp-file "example" (insert "upper first" middle "upper last\n"))
+  (consult-jj-jj--run root "bookmark" "create" "upper")
+  (consult-jj-jj--run root "new" "@-")
+  (with-temp-file "example" (insert "lower first" middle "lower last\n"))
+  (consult-jj-jj--run root "new" "upper" "@"))
+
+(ert-deftest consult-jj-conflict-accept-all-hunks ()
+  (consult-jj-history-test--with-repo
+    (let ((middle "\nshared\nlines\nbetween\nblocks\nmore\nlines\n"))
+      (consult-jj-history-test--conflicts root middle)
+      (let* ((files (consult-jj-conflict--files root nil "@"))
+             (rows (consult-jj-conflict--hunk-rows files root)))
+        (should (= 2 (length rows)))
+        (consult-jj-history-test--act 'consult-jj-conflicted-hunk rows "a" t))
+      (with-temp-buffer
+        (insert-file-contents "example")
+        (should (equal (buffer-string)
+                       (concat "upper first\nbase first\nlower first" middle
+                               "upper last\nbase last\nlower last\n")))))))
+
 (ert-deftest consult-jj-export-inherited-conflict-blocks ()
   (consult-jj-history-test--with-repo
     (let ((middle "\nshared\nlines\nbetween\nblocks\nmore\nlines\n"))
-      (with-temp-file "example" (insert "base first" middle "base last\n"))
-      (consult-jj-jj--run root "new")
-      (with-temp-file "example" (insert "upper first" middle "upper last\n"))
-      (consult-jj-jj--run root "bookmark" "create" "upper")
-      (consult-jj-jj--run root "new" "@-")
-      (with-temp-file "example" (insert "lower first" middle "lower last\n"))
-      (consult-jj-jj--run root "new" "upper" "@")
+      (consult-jj-history-test--conflicts root middle)
       (dolist (hunks '(nil t))
         (let ((buffer (consult-jj-export-test--open
                        (if hunks #'consult-jj-conflicted-hunks #'consult-jj-conflicted-files)
