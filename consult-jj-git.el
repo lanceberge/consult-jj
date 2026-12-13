@@ -111,7 +111,8 @@ Edit the new child when pushing a selected commit or the working copy."
                         (consult-jj-git--push-bookmark target root))))
     (when (or remote bookmark (null target))
       ;; Compare ref targets because Jujutsu can push several refs, or none.
-      (let ((before (consult-jj-git--remote-leaf-refs root)))
+      (let ((before (consult-jj-git--remote-leaf-refs root))
+            (working-copy (consult-jj-jj--resolve-single-revision "@" root)))
         (apply #'consult-jj-jj--run root "git" "push"
                (cond (remote (list (concat "--remote=" (consult-jj-git-remote-name remote))))
                      (bookmark (list "-b" (consult-jj-jj--exact-pattern bookmark)))))
@@ -122,8 +123,15 @@ Edit the new child when pushing a selected commit or the working copy."
                            (if bookmark
                                (car commits)
                              (consult-jj-jj--resolve-single-revision "@" root)))))
-              (dolist (commit commits)
-                (consult-jj-new-onto (list commit) nil (not (equal commit edit)) root)))
+              ;; When the push makes @ immutable, jj creates its own child
+              ;; and the pushed commit is no longer a leaf.  Otherwise
+              ;; `consult-jj-new-onto' handles commit notifications.
+              (if commits
+                  (dolist (commit commits)
+                    (consult-jj-new-onto (list commit) nil (not (equal commit edit)) root))
+                (unless (equal working-copy (consult-jj-jj--resolve-single-revision "@" root))
+                  (let ((consult-jj--commit-modified-root root))
+                    (run-hooks 'consult-jj-commit-modified-hook)))))
           (consult-jj-git-remote--changed root)))
       (let ((result (message "Pushed to remote")))
         (or bookmark result)))))
