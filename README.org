@@ -145,6 +145,7 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
      (consult-jj-ediff-file . t)
      (consult-jj-ediff . t)
      (consult-jj-op-ediff . t)
+     (consult-jj-pr-create . t)
      (t . nil)))
   :bind
   ("C-c C-e" . embark-export))
