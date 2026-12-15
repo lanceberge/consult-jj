@@ -29,6 +29,7 @@
     (define-key map (kbd "J =") #'consult-jj-ediff-file)
     (define-key map (kbd "J f") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "J t") #'consult-jj-embark--timemachine)
+    (define-key map (kbd "J u") #'consult-jj-file-untrack)
     map)
   "Embark actions added to ordinary file targets by consult-jj.")
 
@@ -47,6 +48,7 @@
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
     (define-key map (kbd "r") #'consult-jj-restore)
+    (define-key map (kbd "U") #'consult-jj-file-untrack)
     (define-key map (kbd "cf") #'consult-jj-conflicted-files)
     (define-key map (kbd "ch") #'consult-jj-conflicted-hunks)
     (define-key map (kbd "cu") #'consult-jj-conflict-accept-upper)
@@ -107,6 +109,7 @@
     (define-key map (kbd "d") #'consult-jj-diff-file)
     (define-key map (kbd "=") #'consult-jj-ediff-file)
     (define-key map "h" #'consult-jj-conflicted-hunks)
+    (define-key map "U" #'consult-jj-file-untrack)
     (define-key map "u" #'consult-jj-conflict-accept-upper)
     (define-key map "l" #'consult-jj-conflict-accept-lower)
     (define-key map "a" #'consult-jj-conflict-accept-all)
@@ -284,6 +287,7 @@
     consult-jj-squash
     consult-jj-restore
     consult-jj-restore-file-from-revision
+    consult-jj-file-untrack
     consult-jj-view-file-in-revision
     consult-jj-evolog
     consult-jj-diff
@@ -351,7 +355,8 @@
     (consult-jj-evolog . consult-jj-embark--evolog-target)
     (consult-jj-view-file-in-revision . consult-jj-embark--view-file)
     (consult-jj-ediff . consult-jj-embark--ediff)
-    (consult-jj-diff-file . consult-jj-embark--compare-files)
+    (consult-jj-file-untrack . consult-jj-embark--file-targets)
+    (consult-jj-diff-file . consult-jj-embark--file-targets)
     (consult-jj-ediff-file . consult-jj-embark--ediff)
     (consult-jj-diff . consult-jj-embark--diff-revisions)
     (consult-jj-diff-show . consult-jj-embark--diff-targets)
@@ -888,7 +893,7 @@ On minibuffer exit, use its most recent pending panel."
     (prog1
         (apply (pcase-exhaustive action
                  ('consult-jj-ediff #'consult-jj-embark--diff-revisions)
-                 ('consult-jj-ediff-file #'consult-jj-embark--compare-files)
+                 ('consult-jj-ediff-file #'consult-jj-embark--file-targets)
                  ('consult-jj-op-ediff #'consult-jj-embark--history-diff-targets))
                args)
       (let ((panel (window-buffer (selected-window))))
@@ -900,9 +905,11 @@ On minibuffer exit, use its most recent pending panel."
                 (add-hook 'minibuffer-exit-hook #'consult-jj-embark--schedule-ediff-focus nil t))
             (consult-jj-embark--schedule-ediff-focus panel)))))))
 
-(cl-defun consult-jj-embark--compare-files
+(cl-defun consult-jj-embark--file-targets
     (&rest args &key run action type candidates target &allow-other-keys)
-  "Pass file targets and any known comparison revisions to ACTION."
+  "Adapt Embark action arguments ARGS and pass them to RUN.
+Call ACTION with file targets of category TYPE and any known comparison
+revisions.  Use CANDIDATES when present, otherwise use TARGET."
   (let ((enable-recursive-minibuffers t))
     (if (eq type 'consult-jj-diff-file)
         (apply #'consult-jj-embark--diff-targets

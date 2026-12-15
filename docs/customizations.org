@@ -15,6 +15,12 @@ For hunk & commit previews, the default ='diff= option shows the diff of hunks/c
 
 Customize =consult-jj-squash-immutable-policy= to =ask= (the default), =ignore=, or =refuse=.
 
+** Untracking files
+
+- =consult-jj-file-untrack-ignore= :: Use ='prompt= or ='always= to add missing rules (default ='never=).
+- =consult-jj-file-untrack-ignore-file= :: =".gitignore"= (default) or =".git/info/exclude"= (colocated only).
+- =consult-jj-file-untrack-confirm= :: Confirm untracking (default =t=).
+
 ** GitHub pull requests with the =consult-jj-gh-pr= extension
 
 Modify =consult-jj-gh-pr-title-function= if you want to optionally pre-fill a PR

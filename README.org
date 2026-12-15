@@ -93,6 +93,7 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 
   ("C-c jrf" . consult-jj-view-file-in-revision)
   ("C-c jrR" . consult-jj-restore-file-from-revision)
+  ("C-c ju" . consult-jj-file-untrack)
 
   ;; core minibuffer menus. Run embark-act then C-h in them to discover embark actions
   ("C-c jl" . consult-jj-log)
@@ -303,6 +304,11 @@ You can also run =consult-jj-diff= via =embark-act= then hitting d on a revision
 Use =consult-jj-diff-file= or =consult-jj-ediff-file= to diff/ediff the contents of one specific file.
 
 From =consult-jj-modified-files= or =consult-jj-diff=, you can run =embark-export= to create a diff buffer. Hit =e= over any file to open it in =ediff=.
+
+** Untracking files
+
+=consult-jj-file-untrack= keeps files on disk. By default, jj must already [[file:docs/customizations.org::*Untracking files][ignore them]].
+After =embark-act= or =embark-act-all=, press =J u= on files or =U= in the modified and conflicted file lists.
 
 ** Resolving Conflicts
 

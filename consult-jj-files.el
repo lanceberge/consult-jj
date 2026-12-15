@@ -66,6 +66,155 @@ ROOT defaults to the current project.  See `consult-jj-commit-modified-hook'."
       (let ((consult-jj-commit-modified-root root))
         (run-hooks 'consult-jj-commit-modified-hook)))))
 
+(defcustom consult-jj-file-untrack-confirm t
+  "Whether to confirm untracking."
+  :type 'boolean
+  :group 'consult-jj)
+
+(defcustom consult-jj-file-untrack-ignore 'never
+  "When to add missing ignore rules before untracking.
+`prompt' asks once per selection even if `consult-jj-file-untrack-confirm'
+is nil."
+  :type '(choice (const never) (const prompt) (const always))
+  :group 'consult-jj)
+
+(defcustom consult-jj-file-untrack-ignore-file ".gitignore"
+  "Ignore file to update.  Only colocated workspaces support .git/info/exclude."
+  :type '(choice (const ".gitignore") (const ".git/info/exclude"))
+  :group 'consult-jj)
+
+;;;###autoload
+(defun consult-jj-file-untrack (&optional files root)
+  "Stop tracking FILES at ROOT and keep them on disk.
+FILES accepts paths, modified files or conflicted files, singly or as a list.
+Use the visited file.  With a prefix or no visited file, call
+`consult-jj-find-file-command'.
+See `consult-jj-file-untrack-confirm', `consult-jj-file-untrack-ignore',
+`consult-jj-file-untrack-ignore-file' and `consult-jj-commit-modified-hook'."
+  (interactive)
+  (let* ((paths (mapcar #'consult-jj--untrack-path (consult-jj-file-targets files)))
+         (default-directory (if (and (not root) (file-name-absolute-p (car paths)))
+                                (file-name-directory (car paths))
+                              default-directory))
+         (root (file-name-as-directory (expand-file-name (or root (consult-jj-project-root)))))
+         (filesets (delete-dups (consult-jj-jj-exact-filesets paths root)))
+         (missing (when (memq consult-jj-file-untrack-ignore '(prompt always))
+                    (consult-jj--unignored-paths root paths)))
+         (selection (if (cdr filesets) (format "%d files" (length filesets)) (car paths)))
+         (prompt (cond
+                  ((and missing (eq consult-jj-file-untrack-ignore 'prompt))
+                   (format "Add missing rules to %s and untrack %s? "
+                           consult-jj-file-untrack-ignore-file selection))
+                  (consult-jj-file-untrack-confirm (format "Untrack %s? " selection)))))
+    (when (or (not prompt) (y-or-n-p prompt))
+      (let ((output (consult-jj--untrack-files root filesets missing))
+            (consult-jj-commit-modified-root root))
+        (unless (string-blank-p output)
+          (message "%s" (string-trim output)))
+        (run-hooks 'consult-jj-commit-modified-hook)))))
+
+(defun consult-jj--untrack-path (file)
+  "Return FILE's working-copy path, rejecting historical and deleted files."
+  (if (stringp file) file
+    (let ((path (pcase file
+                  ((cl-struct consult-jj-modified-file (source-rev "@") after-path) after-path)
+                  ((cl-struct consult-jj-conflicted-file (source-rev "@") path) path))))
+      (unless path
+        (user-error "consult-jj: Only files in the working copy can be untracked"))
+      (concat "./" path))))
+
+(defun consult-jj--unignored-paths (root paths)
+  "Return unique PATHS under ROOT without a matching ignore rule."
+  (let* ((default-directory root)
+         (paths (delete-dups
+                 (cl-loop for path in paths
+                          for file = (expand-file-name path root)
+                          unless (or (file-symlink-p file) (file-regular-p file))
+                          do (user-error "Expected a file: %s" path)
+                          collect (concat "./" (file-relative-name file root)))))
+         (git-dir (string-trim-right
+                   (consult-jj-jj-stdout root '("--ignore-working-copy" "git" "root"))))
+         (coding-system-for-write 'utf-8-unix)
+         (coding-system-for-read 'utf-8-unix)
+         (input (make-nearby-temp-file "consult-jj-paths-")))
+    (unwind-protect
+        (with-temp-buffer
+          (write-region (concat (string-join paths "\0") "\0") nil input nil 'silent)
+          (unless (memq (process-file "git" input '(t nil) nil "--git-dir" git-dir "--work-tree=."
+                                      "check-ignore" "--no-index" "-z" "--stdin")
+                        '(0 1))
+            (user-error "Cannot check ignore rules in %s" root))
+          (let ((ignored (split-string (buffer-string) "\0" t)))
+            (cl-loop for path in paths unless (member path ignored)
+                     collect (substring path 2))))
+      (delete-file input))))
+
+(defun consult-jj--untrack-files (root filesets missing)
+  "Untrack FILESETS at ROOT and roll back MISSING rules on failure."
+  (let* ((file (and missing (consult-jj--untrack-ignore-file root)))
+         (original (and file (consult-jj--ignore-file-contents file)))
+         (addition (and file (consult-jj--ignore-rules missing original)))
+         output)
+    (when file
+      (let ((coding-system-for-write 'no-conversion))
+        (write-region addition nil file t 'silent nil (unless original 'excl))))
+    (unwind-protect
+        (setq output (apply #'consult-jj-jj-run root "file" "untrack" "--" filesets))
+      (when (and file (not output)
+                 (equal (consult-jj--ignore-file-contents file) (concat original addition)))
+        (if original
+            (let ((coding-system-for-write 'no-conversion))
+              (write-region original nil file nil 'silent))
+          (delete-file file))
+        (when (equal consult-jj-file-untrack-ignore-file ".gitignore")
+          (consult-jj-jj-run root "util" "snapshot"))))
+    (when-let* ((file)
+                (buffer (find-buffer-visiting file))
+                ((not (buffer-modified-p buffer))))
+      (with-current-buffer buffer (revert-buffer t t t)))
+    output))
+
+(defun consult-jj--untrack-ignore-file (root)
+  "Return the ignore file under ROOT if it is safe to edit."
+  (let* ((name consult-jj-file-untrack-ignore-file)
+         (file (expand-file-name name root)))
+    (when (and (equal name ".git/info/exclude")
+               (not (file-directory-p (expand-file-name ".git" root))))
+      (user-error "Local exclusions require a colocated workspace"))
+    (when (or (not (member name '(".gitignore" ".git/info/exclude")))
+              (file-symlink-p file)
+              (not (file-in-directory-p file root))
+              (and (file-exists-p file) (not (file-regular-p file))))
+      (user-error "Cannot safely update %s" file))
+    (when (find-buffer-visiting file #'buffer-modified-p)
+      (user-error "Save unsaved changes to %s before untracking" file))
+    file))
+
+(defun consult-jj--ignore-file-contents (file)
+  "Read FILE as bytes, returning nil if it does not exist."
+  (when (file-exists-p file)
+    (with-temp-buffer
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally file)
+      (buffer-string))))
+
+(defun consult-jj--ignore-rules (paths original)
+  "Encode literal PATHS as rules to append to ORIGINAL ignore file bytes."
+  (let* ((newline (if (and original (string-search "\r\n" original)) "\r\n" "\n"))
+         (prefix (when (and original (not (string-empty-p original))
+                            (not (string-suffix-p "\n" original)))
+                   newline)))
+    (encode-coding-string
+     (concat prefix (mapconcat #'consult-jj--ignore-pattern paths newline) newline)
+     'utf-8-unix)))
+
+(defun consult-jj--ignore-pattern (path)
+  "Return a root-anchored ignore rule matching literal PATH."
+  (when (string-match-p "[\r\n]" path)
+    (user-error "Cannot write an ignore rule for a path containing a line break"))
+  (concat "/" (replace-regexp-in-string "[][\\*? ]" (lambda (char) (concat "\\" char))
+                                        path t t)))
+
 (defun consult-jj--read-file-at-revision (revision root)
   "Read one file from REVISION's tree under ROOT."
   (let ((files (consult-jj-revision-paths root revision)))
