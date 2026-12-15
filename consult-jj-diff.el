@@ -884,22 +884,9 @@ Either side can be nil for an addition or deletion."
                                  (mapcar #'consult-jj-jj-file-pattern paths))
      consult-jj-diff--root)))
 
-(defun consult-jj-diff--pick-file ()
-  "Return the path selected by `consult-jj-find-file-command'."
-  (save-window-excursion
-    (save-current-buffer
-      (let* ((current-prefix-arg nil)
-             (result (call-interactively consult-jj-find-file-command)))
-        (or (cond ((stringp result) result)
-                  ((bufferp result) (buffer-file-name result))
-                  (t buffer-file-name))
-            (user-error "The file command did not select a file"))))))
-
 (defun consult-jj-diff-with-files (files from to action)
   "Select missing FILES, FROM and TO, then run ACTION in that comparison."
-  (let* ((files (ensure-list
-                 (or files (and (not current-prefix-arg) buffer-file-name)
-                     (consult-jj-diff--pick-file))))
+  (let* ((files (consult-jj-file-targets files))
          (first (car files))
          (default-directory
           (if (and (stringp first) (file-name-absolute-p first))
@@ -907,6 +894,21 @@ Either side can be nil for an addition or deletion."
             default-directory)))
     (consult-jj-diff-with-revisions
      from to (lambda () (funcall action files)))))
+
+(defun consult-jj-file-targets (files)
+  "Return FILES as a list, defaulting to the visited file or a selection."
+  (ensure-list
+   (or files
+       (and (not current-prefix-arg) buffer-file-name)
+       (save-window-excursion
+         (save-current-buffer
+           (let* ((original buffer-file-name)
+                  (current-prefix-arg nil)
+                  (result (call-interactively consult-jj-find-file-command)))
+             (or (cond ((stringp result) result)
+                       ((bufferp result) (buffer-file-name result))
+                       ((not (equal original buffer-file-name)) buffer-file-name))
+                 (user-error "The file command did not select a file"))))))))
 
 (defun consult-jj-diff-with-revisions (from to action)
   "Read missing FROM and TO revisions, then call ACTION in that comparison."

@@ -356,10 +356,11 @@ immutable source."
   (mapcar
    (lambda (file)
      (let ((absolute (expand-file-name file root)))
-       (unless (file-in-directory-p absolute root)
+       (unless (file-in-directory-p (file-name-directory absolute) root)
          (user-error "consult-jj: `%s' is outside `%s'" file root))
-       (concat "root-file:"
-               (json-encode-string (file-relative-name absolute root)))))
+       (let* ((relative (file-relative-name absolute root))
+              (escaped (string-replace "\\" "\\\\" relative)))
+         (concat "root-file:\"" (string-replace "\"" "\\\"" escaped) "\""))))
    files))
 
 (provide 'consult-jj-jj)
