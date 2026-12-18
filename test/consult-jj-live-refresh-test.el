@@ -32,6 +32,15 @@
                                   (with-temp-file "added" (insert "new file\n"))
                                   ,@body)))))
 
+(ert-deftest consult-jj-describe-prompt-starts-before-the-final-newline ()
+  (consult-jj-test--with-squash-repo
+   (consult-jj-jj-describe "@" "Subject\n\nBody" root)
+   (let ((commit (car (consult-jj-collect-commits root "@")))
+         (consult-jj-description-style 'prompt))
+     (should-not (ert-simulate-keys (kbd "RET") (consult-jj-commit-describe commit)))
+     (should (equal (ert-simulate-keys (kbd "! RET") (consult-jj-commit-describe commit))
+                    "Subject\n\nBody!\n")))))
+
 (ert-deftest consult-jj-revision-file-restores-one-or-all-from-the-picker ()
   (skip-unless (and (require 'vertico nil t) (require 'consult-jj-embark nil t)))
   (consult-jj-test--with-squash-repo

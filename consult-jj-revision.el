@@ -88,7 +88,11 @@ skips the editor.  An immutable commit requires confirmation before editing."
 (defun consult-jj--read-description (initial)
   "Read a commit description initialized with INITIAL, or return nil."
   (pcase consult-jj-description-style
-    ('prompt (read-from-minibuffer "Description: " initial))
+    ('prompt
+     (read-from-minibuffer "Description: "
+                           (if (string-suffix-p "\n" initial)
+                               (cons initial (length initial))
+                             initial)))
     ('commit (consult-jj--edit-description initial))
     (style
      (user-error "consult-jj: Invalid description style `%s'" style))))
