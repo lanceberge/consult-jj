@@ -1,6 +1,7 @@
 ;;; consult-jj-embark.el --- Embark actions for consult-jj -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron <@lanceberge>
+;; Assisted-By: Codex:GPT Sol
 ;; URL: https://github.com/lanceberge/consult-jj
 ;; Keywords: vc, tools, convenience
 ;; Package-Requires: ((emacs "29.1") (consult-jj "0.1.0") (embark "1.0"))
