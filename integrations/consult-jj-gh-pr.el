@@ -1,7 +1,9 @@
 ;;; consult-jj-gh-pr.el --- GitHub pull requests from jj bookmarks -*- lexical-binding: t; -*-
 
+;; URL: https://github.com/lanceberge/consult-jj
 ;; Package-Requires: ((emacs "29.4") (consult-jj "0.1.0") (consult-gh "3.0"))
 ;; Keywords: vc, tools
+;; Version: 0.1.0
 
 ;; SPDX-License-Identifier: GPL-3.0-only
 

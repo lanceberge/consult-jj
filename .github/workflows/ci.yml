@@ -2,42 +2,107 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: ["**"]
   pull_request:
-    branches: [master, main]
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    name: ${{ matrix.check }} (Emacs ${{ matrix.emacs_version }})
+  select:
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.select.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: select
+        run: python3 scripts/ci/select_packages.py
+
+  melpa:
+    name: melpa (${{ matrix.package }}, Emacs ${{ matrix.emacs_version }})
+    needs: select
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Melpazoid checks the package on Emacs 31.1.
-          - { check: melpa, emacs_version: "29.1" }
-          - { check: ert, emacs_version: "29.1" }
-          - { check: ert, emacs_version: "31.1" }
-
+        include: ${{ fromJSON(needs.select.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: purcell/setup-emacs@master
         with:
           version: ${{ matrix.emacs_version }}
-
+      - name: Install consult-jj
+        if: matrix.package != 'consult-jj'
+        run: |
+          bash scripts/ci/stage-core.sh "$RUNNER_TEMP/consult-jj"
+          cd "$RUNNER_TEMP/consult-jj"
+          emacs -Q --batch -l package -f package-initialize --eval '(package-refresh-contents)' \
+            --eval '(package-install-file default-directory)'
       - name: Check package
-        if: matrix.check == 'melpa'
         uses: leotaku/elisp-check@master
         with:
           check: melpa
-          file: consult-jj.el
+          file: ${{ matrix.file }}
           warnings_as_errors: true
 
+  melpazoid:
+    name: melpazoid (${{ matrix.package }})
+    needs: select
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Install Emacs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends emacs-nox
+          emacs --version
+      - name: Fetch Melpazoid
+        run: git clone https://github.com/riscy/melpazoid.git ~/melpazoid
+      - name: Install consult-jj in the Melpazoid image
+        if: matrix.package != 'consult-jj'
+        run: |
+          bash scripts/ci/stage-core.sh ~/melpazoid/consult-jj
+          cat >> ~/melpazoid/docker/Dockerfile <<'EOF'
+          COPY consult-jj /tmp/consult-jj
+          RUN emacs -Q --batch -l package -f package-initialize --eval '(package-install-file "/tmp/consult-jj/")'
+          EOF
+      - name: Run Melpazoid
+        env:
+          LOCAL_REPO: ${{ github.workspace }}
+          RECIPE_FILE: recipes/${{ matrix.package }}
+          WARN_IS_ERROR: true
+        run: RECIPE="$(cat "$RECIPE_FILE")" make -C ~/melpazoid
+
+  ert:
+    name: ert (Emacs ${{ matrix.emacs_version }})
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs_version: ["29.1", "31.1"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs_version }}
       - name: Install Jujutsu
-        if: matrix.check == 'ert'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSLo jj.tar.gz https://github.com/jj-vcs/jj/releases/download/v0.45.1/jj-v0.45.1-x86_64-unknown-linux-musl.tar.gz
@@ -46,13 +111,16 @@ jobs:
           jj --version
 
       - name: Install ERT dependencies
-        if: matrix.check == 'ert'
         run: |
-          emacs -Q --batch -l package -f package-initialize -f package-refresh-contents \
-            --eval "(mapc #'package-install '(consult embark vertico))"
+          emacs -Q --batch -l package -f package-initialize \
+            --eval "(let ((deps '(consult embark vertico)))
+                      (when (version<= \"29.4\" emacs-version)
+                        (add-to-list 'package-archives '(\"melpa\" . \"https://melpa.org/packages/\") t)
+                        (push 'consult-gh deps))
+                      (package-refresh-contents)
+                      (mapc #'package-install deps))"
 
       - name: Run ERT
-        if: matrix.check == 'ert'
         env:
           JJ_USER: CI
           JJ_EMAIL: ci@example.org

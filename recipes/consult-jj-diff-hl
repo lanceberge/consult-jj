@@ -1,0 +1,1 @@
+(consult-jj-diff-hl :fetcher github :repo "lanceberge/consult-jj" :files ("integrations/consult-jj-diff-hl.el"))

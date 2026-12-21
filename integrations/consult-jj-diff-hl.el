@@ -1,8 +1,9 @@
 ;;; consult-jj-diff-hl.el --- Diff-HL integration for consult-jj -*- lexical-binding: t; -*-
 
 ;; Author: Lance Bergeron <@lanceberge>
+;; URL: https://github.com/lanceberge/consult-jj
 ;; Keywords: vc, tools, convenience
-;; Package-Requires: ((emacs "29.1") (diff-hl "1.10.0"))
+;; Package-Requires: ((emacs "29.1") (consult-jj "0.1.0") (diff-hl "1.10.0"))
 ;; Version: 0.1.0
 
 ;; SPDX-License-Identifier: GPL-3.0-only
