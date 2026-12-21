@@ -57,12 +57,6 @@ As far as why I wanted an alternative to the jj cli in the first place, the main
 (setq enable-recursive-minibuffers t)
 
 (use-package consult-jj
-  ;; If using vc
-  :vc (:url "https://github.com/lanceberge/consult-jj" :rev :newest)
-  ;; If using elpaca
-  ;; :ensure (:host github :repo "lanceberge/consult-jj" :files (:defaults "extensions/*.el" "integrations/*.el"))
-  ;; Or with straight.el
-  ;; :straight (:host github :repo "lanceberge/consult-jj" :branch "master" :files (:defaults "extensions/*.el" "integrations/*.el"))
   :bind
   ("C-c j/" . consult-jj-undo)
   ("C-c j_" . consult-jj-redo)
