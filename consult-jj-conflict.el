@@ -718,8 +718,8 @@ When WORKING-STYLE is non-nil, use Jujutsu's configured marker style."
          (fileset (concat "root-file:" (json-encode-string (consult-jj-conflicted-file-path file))))
          (seed (consult-jj-conflict-edit-seed (car edits))))
     (if (and (not staged) (length= edits 1)
-             (or (not seed) (equal (consult-jj-conflict-write--file-mode root guard fileset)
-                                   (consult-jj-conflict-write--file-mode root seed fileset))))
+             (or (not seed) (equal (consult-jj-conflict-write--executable-flag root guard fileset)
+                                   (consult-jj-conflict-write--executable-flag root seed fileset))))
         (consult-jj-conflict-write--write-file root nil guard fileset (car edits))
       (consult-jj-conflict-write--publish-tree
        root edits guard (if staged (consult-jj-conflict-edit-stage-operation staged)
@@ -734,12 +734,13 @@ Use BASE as the starting operation and track the rewrite of REVISION and CHANGE.
       (let* ((path (consult-jj-conflicted-file-path (consult-jj-conflict-edit-file edit)))
              (fileset (concat "root-file:" (json-encode-string path)))
              (seed (consult-jj-conflict-edit-seed edit))
-             (mode (and seed (consult-jj-conflict-write--file-mode root guard fileset))))
+             (executable-flag (and seed (consult-jj-conflict-write--executable-flag root guard fileset))))
         (push fileset filesets)
         (setq op (consult-jj-conflict-write--write-file root op (consult-jj-conflict-revision prepared) fileset edit))
         (setq prepared (consult-jj-conflict-rewritten-at root op prepared change))
-        (when (and mode (not (equal mode (consult-jj-conflict-write--file-mode root seed fileset))))
-          (setq op (consult-jj-conflict-write--stage root "--at-op" op "file" "chmod" mode "-r"
+        (when (and executable-flag
+                   (not (equal executable-flag (consult-jj-conflict-write--executable-flag root seed fileset))))
+          (setq op (consult-jj-conflict-write--stage root "--at-op" op "file" "chmod" executable-flag "-r"
                                                      (consult-jj-conflict-revision prepared) "--" fileset))
           (setq prepared (consult-jj-conflict-rewritten-at root op prepared change)))))
     (let ((neutral (consult-jj-conflict-write--stage root "--at-op" op "op" "restore" base)))
@@ -783,8 +784,8 @@ Use BASE as the starting operation and track the rewrite of REVISION and CHANGE.
         (car (split-string (apply #'consult-jj-conflict-read root args) "\n" t))
         (user-error "Jujutsu did not record the conflict resolution"))))
 
-(defun consult-jj-conflict-write--file-mode (root revision fileset)
-  "Return the executable mode for FILESET at REVISION in ROOT."
+(defun consult-jj-conflict-write--executable-flag (root revision fileset)
+  "Return \"x\" or \"n\" for the executable flag of FILESET at REVISION in ROOT."
   (consult-jj-conflict-read root "--ignore-working-copy" "file" "list" "-r" (consult-jj-conflict-revision revision)
                             "-T" "if(executable, 'x', 'n')" "--" fileset))
 

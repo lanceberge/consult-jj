@@ -748,8 +748,8 @@ A symlink is a leaf even if its target is a directory."
                      (insert-file-contents-literally file)
                      (decode-coding-string (buffer-string) 'undecided))))))
 
-(defun consult-jj-ediff-session--git-mode (file)
-  "Return the Git mode of staged FILE, or nil for an absent side."
+(defun consult-jj-ediff-session--git-file-modes (file)
+  "Return the Git file mode string for staged FILE, or nil for an absent side."
   (when file
     (cond ((file-symlink-p file) "120000")
           ((zerop (logand (file-modes file) #o100)) "100644")
@@ -765,8 +765,8 @@ A symlink is a leaf even if its target is a directory."
          (from (consult-jj-operation-file-from file))
          (to (consult-jj-operation-file-to file)))
     (propertize (consult-jj-snapshot-diff path (cdr left) (cdr right)
-                                          (consult-jj-ediff-session--git-mode left-file)
-                                          (consult-jj-ediff-session--git-mode right-file))
+                                          (consult-jj-ediff-session--git-file-modes left-file)
+                                          (consult-jj-ediff-session--git-file-modes right-file))
                 'consult-jj-ediff (lambda () (consult-jj-ediff-start-session from to left right)))))
 
 (defun consult-jj-ediff-staged-comparison (root command commit old new from to)
