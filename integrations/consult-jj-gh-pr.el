@@ -40,22 +40,25 @@ The default prefers bookmarks on @, then bookmarks on any parent of @."
 (defcustom consult-jj-gh-pr-title-function nil
   "Optional function to suggest a title for a new pull request.
 It receives the workspace root and selected head branch, and returns a
-title string or nil.  With nil, leave the title to consult-gh."
+title string or nil.  With nil, leave the title to `consult-gh'."
   :type '(choice (const :tag "Let consult-gh handle the title" nil)
                  (const :tag "First line of the oldest commit up to @-"
-                        consult-jj-gh-title-function-use-commit-message)
+                        consult-jj-gh-pr-title-function-use-commit-message)
                  function))
 
-(defcustom consult-jj-pr-create-destination-branch-function nil
+(define-obsolete-variable-alias 'consult-jj-pr-create-destination-branch-function
+  'consult-jj-gh-pr-create-destination-branch-function "2026-12-20")
+
+(defcustom consult-jj-gh-pr-create-destination-branch-function nil
   "Optional function to choose the destination branch for a new pull request.
 It receives the workspace root and selected head branch.  Return a branch
-name or nil to let consult-gh prompt.  A prefix argument always prompts."
+name or nil to let `consult-gh' prompt.  A prefix argument always prompts."
   :type '(choice (const :tag "Prompt for the destination branch" nil)
                  (function-item :tag "Use the trunk bookmark"
-                                consult-jj-pr-create-destination-branch-use-trunk)
+                                consult-jj-gh-pr-create-destination-branch-use-trunk)
                  function))
 
-(defun consult-jj-pr-create-destination-branch-use-trunk (root _head-branch)
+(defun consult-jj-gh-pr-create-destination-branch-use-trunk (root _head-branch)
   "Return the branch name for Jujutsu's `trunk()' in ROOT.
 On a commit with several bookmark names, prefer the bookmark named
 directly by the trunk alias or a unique main, master, or trunk bookmark.
@@ -75,7 +78,10 @@ Return nil when no single destination can be identified."
             (pcase (seq-intersection names '("main" "master" "trunk"))
               (`(,only) only))))))))
 
-(defun consult-jj-gh-title-function-use-commit-message (root _branch)
+(define-obsolete-function-alias 'consult-jj-pr-create-destination-branch-use-trunk
+  'consult-jj-gh-pr-create-destination-branch-use-trunk "2026-12-20")
+
+(defun consult-jj-gh-pr-title-function-use-commit-message (root _branch)
   "Return the first description line from the oldest commit in trunk()..@-.
 Run jj in ROOT.  Return nil when no title is available."
   (when-let* ((output (condition-case nil
@@ -86,6 +92,9 @@ Run jj in ROOT.  Return nil when no title is available."
               (title (string-trim output))
               ((not (string-empty-p title))))
     title))
+
+(define-obsolete-function-alias 'consult-jj-gh-title-function-use-commit-message
+  'consult-jj-gh-pr-title-function-use-commit-message "2026-12-20")
 
 (defun consult-jj-gh-pr--latest-bookmarks (root)
   "Return bookmarks on @ in ROOT, falling back to those on its parents."
@@ -146,7 +155,7 @@ read the branch directly from GitHub."
   "Query PRs by state, head repository, and head branch.")
 
 (defun consult-jj-gh-pr--candidate (pr)
-  "Make a consult-gh pull request candidate from GitHub record PR."
+  "Make a `consult-gh' pull request candidate from GitHub record PR."
   (let ((base (map-nested-elt pr '(repository nameWithOwner)))
         (number (number-to-string (alist-get 'number pr))))
     (propertize (format "%s#%s  %s  (into %s)" base number
@@ -197,7 +206,7 @@ When PROMPT is non-nil, read the head branch from GitHub."
 For a commit TARGET, run `consult-jj-git-push' and use its bookmark.
 Otherwise use `consult-jj-gh-pr-latest-bookmark-function' to find a bookmark
 or choose among several.  With no bookmark, choose a GitHub branch.
-Use `consult-jj-pr-create-destination-branch-function' to choose the
+Use `consult-jj-gh-pr-create-destination-branch-function' to choose the
 destination branch.  With a prefix argument, choose both branches.
 `consult-jj-gh-pr-title-function' can supply the title."
   (interactive "P")
@@ -209,8 +218,8 @@ destination branch.  With a prefix argument, choose both branches.
       (pcase-let* ((`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt bookmark))
                    (title (when consult-jj-gh-pr-title-function
                             (funcall consult-jj-gh-pr-title-function default-directory branch)))
-                   (destination (when (and (not prompt) consult-jj-pr-create-destination-branch-function)
-                                  (funcall consult-jj-pr-create-destination-branch-function
+                   (destination (when (and (not prompt) consult-jj-gh-pr-create-destination-branch-function)
+                                  (funcall consult-jj-gh-pr-create-destination-branch-function
                                            default-directory branch))))
         (consult-gh-pr-create repo title nil destination repo branch)))))
 
@@ -257,7 +266,7 @@ With PROMPT or a prefix, choose a GitHub branch."
     (consult-gh-pr-reopen pr)))
 
 ;;;###autoload
-(defun consult-jj-pr-mark-ready (&optional prompt)
+(defun consult-jj-gh-pr-mark-ready (&optional prompt)
   "Mark an open pull request for the selected head branch ready for review.
 Select the head branch as in `consult-jj-gh-pr-create'.
 With PROMPT or a prefix, choose a GitHub branch."
@@ -265,7 +274,11 @@ With PROMPT or a prefix, choose a GitHub branch."
   (consult-gh-pr-mark-ready (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
 ;;;###autoload
-(defun consult-jj-pr-mark-draft (&optional prompt)
+(define-obsolete-function-alias 'consult-jj-pr-mark-ready
+  'consult-jj-gh-pr-mark-ready "2026-12-20")
+
+;;;###autoload
+(defun consult-jj-gh-pr-mark-draft (&optional prompt)
   "Mark an open pull request for the selected head branch as a draft.
 Select the head branch as in `consult-jj-gh-pr-create'.
 With PROMPT or a prefix, choose a GitHub branch."
@@ -273,7 +286,11 @@ With PROMPT or a prefix, choose a GitHub branch."
   (consult-gh-pr-mark-draft (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
 ;;;###autoload
-(defun consult-jj-pr-toggle-draft (&optional prompt)
+(define-obsolete-function-alias 'consult-jj-pr-mark-draft
+  'consult-jj-gh-pr-mark-draft "2026-12-20")
+
+;;;###autoload
+(defun consult-jj-gh-pr-toggle-draft (&optional prompt)
   "Toggle draft status for an open pull request on the selected head branch.
 Select the head branch as in `consult-jj-gh-pr-create'.
 With PROMPT or a prefix, choose a GitHub branch."
@@ -282,6 +299,10 @@ With PROMPT or a prefix, choose a GitHub branch."
     (if (get-text-property 0 :draft pr)
         (consult-gh-pr-mark-ready pr)
       (consult-gh-pr-mark-draft pr))))
+
+;;;###autoload
+(define-obsolete-function-alias 'consult-jj-pr-toggle-draft
+  'consult-jj-gh-pr-toggle-draft "2026-12-20")
 
 (consult-jj-register-commit-action "P" #'consult-jj-gh-pr-create)
 

@@ -22,6 +22,7 @@
 (require 'consult-jj)
 
 (defun consult-jj-embark--timemachine (file)
+  "Browse the history of the Embark file target FILE."
   (consult-jj-timemachine file))
 
 (defvar consult-jj-embark-file-map
@@ -34,14 +35,20 @@
     map)
   "Embark actions added to ordinary file targets by consult-jj.")
 
-(defvar consult-jj-revision-file-map
+(define-obsolete-variable-alias 'consult-jj-revision-file-map
+  'consult-jj-embark-revision-file-map "2026-12-20")
+
+(defvar consult-jj-embark-revision-file-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-view-file-in-revision)
     (define-key map (kbd "r") #'consult-jj-restore-file-from-revision)
     map)
   "Embark actions for files in a revision's tree.")
 
-(defvar consult-jj-modified-file-map
+(define-obsolete-variable-alias 'consult-jj-modified-file-map
+  'consult-jj-embark-modified-file-map "2026-12-20")
+
+(defvar consult-jj-embark-modified-file-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "d") #'consult-jj-diff-file)
     (define-key map (kbd "=") #'consult-jj-ediff-file)
@@ -59,7 +66,10 @@
     map)
   "Embark action map for consult-jj modified-file candidates.")
 
-(defvar consult-jj-modified-hunk-map
+(define-obsolete-variable-alias 'consult-jj-modified-hunk-map
+  'consult-jj-embark-modified-hunk-map "2026-12-20")
+
+(defvar consult-jj-embark-modified-hunk-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "s") #'consult-jj-split)
     (define-key map (kbd "S") #'consult-jj-squash)
@@ -71,7 +81,10 @@
     map)
   "Embark action map for consult-jj modified-hunk candidates.")
 
-(defvar consult-jj-commit-map
+(define-obsolete-variable-alias 'consult-jj-commit-map
+  'consult-jj-embark-commit-map "2026-12-20")
+
+(defvar consult-jj-embark-commit-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "f") #'consult-jj-modified-files-in-commit)
@@ -105,7 +118,10 @@
     map)
   "Embark action map for consult-jj commit candidates.")
 
-(defvar consult-jj-conflicted-file-map
+(define-obsolete-variable-alias 'consult-jj-conflicted-file-map
+  'consult-jj-embark-conflicted-file-map "2026-12-20")
+
+(defvar consult-jj-embark-conflicted-file-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "d") #'consult-jj-diff-file)
     (define-key map (kbd "=") #'consult-jj-ediff-file)
@@ -117,7 +133,10 @@
     (define-key map "r" #'consult-jj-conflict-restore)
     map))
 
-(defvar consult-jj-conflicted-hunk-map
+(define-obsolete-variable-alias 'consult-jj-conflicted-hunk-map
+  'consult-jj-embark-conflicted-hunk-map "2026-12-20")
+
+(defvar consult-jj-embark-conflicted-hunk-map
   (let ((map (make-sparse-keymap)))
     (define-key map "u" #'consult-jj-conflict-accept-upper)
     (define-key map "l" #'consult-jj-conflict-accept-lower)
@@ -125,13 +144,19 @@
     (define-key map "r" #'consult-jj-conflict-restore)
     map))
 
-(defvar consult-jj-file-history-entry-map
+(define-obsolete-variable-alias 'consult-jj-file-history-entry-map
+  'consult-jj-embark-file-history-entry-map "2026-12-20")
+
+(defvar consult-jj-embark-file-history-entry-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map consult-jj-commit-map)
+    (set-keymap-parent map consult-jj-embark-commit-map)
     map)
   "Embark Commit actions for file-history entries.")
 
-(defvar consult-jj-bookmark-map
+(define-obsolete-variable-alias 'consult-jj-bookmark-map
+  'consult-jj-embark-bookmark-map "2026-12-20")
+
+(defvar consult-jj-embark-bookmark-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "E") #'consult-jj-evolog)
@@ -150,7 +175,10 @@
     map)
   "Embark action map for consult-jj bookmark candidates.")
 
-(defvar consult-jj-tag-map
+(define-obsolete-variable-alias 'consult-jj-tag-map
+  'consult-jj-embark-tag-map "2026-12-20")
+
+(defvar consult-jj-embark-tag-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "e") #'consult-jj-edit)
     (define-key map (kbd "E") #'consult-jj-evolog)
@@ -161,7 +189,10 @@
     map)
   "Embark action map for consult-jj tag candidates.")
 
-(defvar consult-jj-git-remote-map
+(define-obsolete-variable-alias 'consult-jj-git-remote-map
+  'consult-jj-embark-git-remote-map "2026-12-20")
+
+(defvar consult-jj-embark-git-remote-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-git-remote-select)
     (define-key map (kbd "f") #'consult-jj-git-fetch)
@@ -173,7 +204,10 @@
     (define-key map (kbd "D") #'consult-jj-git-remote-remove)
     map))
 
-(defvar consult-jj-diff-file-map
+(define-obsolete-variable-alias 'consult-jj-diff-file-map
+  'consult-jj-embark-diff-file-map "2026-12-20")
+
+(defvar consult-jj-embark-diff-file-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "D") #'consult-jj-diff-file)
     (define-key map (kbd "=") #'consult-jj-ediff-file)
@@ -184,7 +218,10 @@
     map)
   "Embark action map for directional Diff file candidates.")
 
-(defvar consult-jj-diff-hunk-map
+(define-obsolete-variable-alias 'consult-jj-diff-hunk-map
+  'consult-jj-embark-diff-hunk-map "2026-12-20")
+
+(defvar consult-jj-embark-diff-hunk-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-diff-show)
     (define-key map (kbd "d") #'consult-jj-diff-show)
@@ -192,7 +229,10 @@
     map)
   "Embark action map for directional Diff hunk candidates.")
 
-(defvar consult-jj-evolution-entry-map
+(define-obsolete-variable-alias 'consult-jj-evolution-entry-map
+  'consult-jj-embark-evolution-entry-map "2026-12-20")
+
+(defvar consult-jj-embark-evolution-entry-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-evolog-show)
     (define-key map (kbd "o") #'consult-jj-evolog-show-operation)
@@ -200,7 +240,10 @@
     map)
   "Embark actions on a historical version of a change.")
 
-(defvar consult-jj-operation-map
+(define-obsolete-variable-alias 'consult-jj-operation-map
+  'consult-jj-embark-operation-map "2026-12-20")
+
+(defvar consult-jj-embark-operation-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-op-show)
     (define-key map (kbd "=") #'consult-jj-op-ediff)
@@ -210,7 +253,10 @@
     map)
   "Embark action map for consult-jj operation-log candidates.")
 
-(defvar consult-jj-workspace-map
+(define-obsolete-variable-alias 'consult-jj-workspace-map
+  'consult-jj-embark-workspace-map "2026-12-20")
+
+(defvar consult-jj-embark-workspace-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'consult-jj-workspace-select)
     (define-key map (kbd "f") #'consult-jj-workspace-forget)
@@ -232,13 +278,17 @@
     map)
   "Embark become map for consult-jj discovery commands.")
 
-(defvar consult-jj-conflict-become-map
+(define-obsolete-variable-alias 'consult-jj-conflict-become-map
+  'consult-jj-embark-conflict-become-map "2026-12-20")
+
+(defvar consult-jj-embark-conflict-become-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map consult-jj-embark-become-map)
     (define-key map (kbd "c c") #'consult-jj-conflicted-commits)
     (define-key map (kbd "c f") #'consult-jj-conflicted-files)
     (define-key map (kbd "c h") #'consult-jj-conflicted-hunks)
-    map))
+    map)
+  "Embark Become map for conflict discovery commands.")
 
 (defvar consult-jj-embark-log-become-map
   (let ((map (make-sparse-keymap)))
@@ -257,22 +307,22 @@
   "Embark Become map for operation-log tier transitions.")
 
 (defconst consult-jj-embark--keymap-entries
-  '((consult-jj-modified-file consult-jj-modified-file-map embark-file-map)
-    (consult-jj-revision-file consult-jj-revision-file-map embark-general-map)
-    (consult-jj-modified-hunk consult-jj-modified-hunk-map embark-general-map)
-    (consult-jj-commit consult-jj-commit-map embark-general-map)
-    (consult-jj-conflicted-file consult-jj-conflicted-file-map embark-general-map)
-    (consult-jj-conflicted-hunk consult-jj-conflicted-hunk-map embark-general-map)
+  '((consult-jj-modified-file consult-jj-embark-modified-file-map embark-file-map)
+    (consult-jj-revision-file consult-jj-embark-revision-file-map embark-general-map)
+    (consult-jj-modified-hunk consult-jj-embark-modified-hunk-map embark-general-map)
+    (consult-jj-commit consult-jj-embark-commit-map embark-general-map)
+    (consult-jj-conflicted-file consult-jj-embark-conflicted-file-map embark-general-map)
+    (consult-jj-conflicted-hunk consult-jj-embark-conflicted-hunk-map embark-general-map)
     (consult-jj-file-history-entry
-     consult-jj-file-history-entry-map embark-general-map)
-    (consult-jj-bookmark consult-jj-bookmark-map embark-general-map)
-    (consult-jj-tag consult-jj-tag-map embark-general-map)
-    (consult-jj-git-remote consult-jj-git-remote-map embark-general-map)
-    (consult-jj-diff-file consult-jj-diff-file-map embark-general-map)
-    (consult-jj-diff-hunk consult-jj-diff-hunk-map embark-general-map)
-    (consult-jj-evolution-entry consult-jj-evolution-entry-map embark-general-map)
-    (consult-jj-operation consult-jj-operation-map embark-general-map)
-    (consult-jj-workspace consult-jj-workspace-map embark-general-map))
+     consult-jj-embark-file-history-entry-map embark-general-map)
+    (consult-jj-bookmark consult-jj-embark-bookmark-map embark-general-map)
+    (consult-jj-tag consult-jj-embark-tag-map embark-general-map)
+    (consult-jj-git-remote consult-jj-embark-git-remote-map embark-general-map)
+    (consult-jj-diff-file consult-jj-embark-diff-file-map embark-general-map)
+    (consult-jj-diff-hunk consult-jj-embark-diff-hunk-map embark-general-map)
+    (consult-jj-evolution-entry consult-jj-embark-evolution-entry-map embark-general-map)
+    (consult-jj-operation consult-jj-embark-operation-map embark-general-map)
+    (consult-jj-workspace consult-jj-embark-workspace-map embark-general-map))
   "Embark target map entries supplied by consult-jj.")
 
 (defconst consult-jj-embark--multitarget-actions
@@ -413,7 +463,8 @@
                          consult-jj-conflicted-file consult-jj-conflicted-hunk consult-jj-operation-file)
   "Completion categories exported as multi-file patches.")
 
-(defvar consult-jj-embark--installed-exporters nil)
+(defvar consult-jj-embark--installed-exporters nil
+  "Exporter entries installed by `consult-jj-embark-mode'.")
 
 (defun consult-jj-embark--export-target (row)
   "Return the structured target on completion candidate ROW."
@@ -509,8 +560,8 @@
 (defun consult-jj-embark--install-commit-action (key command)
   "Install the single-commit COMMAND, preserving any existing binding of KEY."
   (consult-jj-embark--install-action command #'consult-jj-embark--single-commit-target t)
-  (unless (lookup-key consult-jj-commit-map (kbd key))
-    (define-key consult-jj-commit-map (kbd key) command)
+  (unless (lookup-key consult-jj-embark-commit-map (kbd key))
+    (define-key consult-jj-embark-commit-map (kbd key) command)
     (push (cons key command) consult-jj-embark--installed-commit-keys)))
 
 (defun consult-jj-embark--enable ()
@@ -552,7 +603,7 @@
   (dolist (map '(consult-jj-embark-become-map
                  consult-jj-embark-log-become-map
                  consult-jj-embark-op-log-become-map
-                 consult-jj-conflict-become-map))
+                 consult-jj-embark-conflict-become-map))
     (unless (memq map embark-become-keymaps)
       (push map embark-become-keymaps)
       (push map consult-jj-embark--installed-become-keymaps)))
@@ -580,8 +631,8 @@
           (delq action embark-multitarget-actions)))
   (remove-hook 'consult-jj-commit-action-added-hook #'consult-jj-embark--install-commit-action)
   (pcase-dolist (`(,key . ,command) consult-jj-embark--installed-commit-keys)
-    (when (eq command (lookup-key consult-jj-commit-map (kbd key)))
-      (define-key consult-jj-commit-map (kbd key) nil)))
+    (when (eq command (lookup-key consult-jj-embark-commit-map (kbd key)))
+      (define-key consult-jj-embark-commit-map (kbd key) nil)))
   (setq consult-jj-embark--installed-commit-keys nil)
   (pcase-dolist (`(,action . ,hook) consult-jj-embark--installed-around-action-hooks)
     (when-let* ((entry (assq action embark-around-action-hooks)))
@@ -607,12 +658,15 @@
         consult-jj-embark--installed-become-keymaps nil))
 
 (cl-defun consult-jj-embark--conflicted-hunks (&rest args &key type &allow-other-keys)
+  "Use TYPE in Embark ARGS to select a single commit or conflict targets."
   (if (eq type 'consult-jj-commit)
       (apply #'consult-jj-embark--single-commit-target args)
     (apply #'consult-jj-embark--conflict-targets args)))
 
 (cl-defun consult-jj-embark--conflict-targets
     (&rest args &key run type candidates target &allow-other-keys)
+  "Call RUN with ARGS carrying structured conflict objects of category TYPE.
+Read the objects from CANDIDATES or a single TARGET."
   (let ((property (if (eq type 'consult-jj-modified-hunk) 'consult-jj-hunk type)))
     (apply run (plist-put (copy-sequence args) :candidates
                           (mapcar (lambda (row) (or (get-text-property 0 property row)
@@ -629,6 +683,8 @@
 
 (cl-defun consult-jj-embark--file-hunks
     (&rest args &key run action candidates target &allow-other-keys)
+  "Call RUN with ARGS adapted to pass file hunks to ACTION.
+Collect the hunks from CANDIDATES or a single TARGET."
   (let ((hunks
          (mapcan
           (lambda (candidate)
@@ -678,7 +734,7 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--hunk-target
     (&rest args &key run target &allow-other-keys)
-  "Run an Embark action with the hunk carried by TARGET."
+  "Call RUN with the hunk carried by TARGET as the target in ARGS."
   (apply run
          (plist-put
           (copy-sequence args)
@@ -688,7 +744,7 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--commit-id-target
     (&rest args &key run target &allow-other-keys)
-  "Run an Embark action with the commit ID carried by TARGET."
+  "Call RUN with the commit ID carried by TARGET as the target in ARGS."
   (let ((commit
          (or (consult-jj-embark--carried-commit target)
              (user-error
@@ -701,6 +757,8 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--revision-target
     (&rest args &key run target candidates &allow-other-keys)
+  "Call RUN with an edit action for the single revision selected in ARGS.
+Read the revision from CANDIDATES or TARGET."
   (let* ((selected (or candidates (list target)))
          (target (car selected))
          (bookmark (get-text-property 0 'consult-jj-bookmark target))
@@ -726,7 +784,7 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--commit-target
     (&rest args &key action &allow-other-keys)
-  "Call ACTION once per selected commit, passing the commit as its argument."
+  "Call ACTION once per commit selected by Embark ARGS."
   (let ((extra-args (and (eq action #'consult-jj-commit-duplicate)
                          current-prefix-arg '(nil choose))))
     (apply #'consult-jj-embark--commit-targets
@@ -738,6 +796,9 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--rebase-targets
     (&rest args &key run candidates target &allow-other-keys)
+  "Call RUN with rebase sources from Embark ARGS.
+Pass a list of commits for multiple CANDIDATES, or a single bookmark
+or commit for one selected candidate or TARGET."
   (if (cdr candidates)
       (apply #'consult-jj-embark--commit-targets args)
     (let* ((candidate (or (car candidates) target))
@@ -748,12 +809,15 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--push-target
     (&rest args &key candidates target &allow-other-keys)
+  "Adapt push ARGS for remote CANDIDATES or a single commit TARGET."
   (if (get-text-property 0 'consult-jj-git-remote (or (car candidates) target))
       (apply #'consult-jj-embark--remote-targets args)
     (apply #'consult-jj-embark--single-commit-target args)))
 
 (cl-defun consult-jj-embark--remote-targets
     (&rest args &key run action candidates target &allow-other-keys)
+  "Call RUN with ARGS adapted for a Git remote ACTION.
+Fetch accepts multiple CANDIDATES.  Other actions use a single TARGET."
   (let ((remotes
          (mapcar (lambda (candidate)
                    (or (get-text-property 0 'consult-jj-git-remote candidate)
@@ -772,14 +836,15 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--single-commit-target
     (&rest args &key candidates &allow-other-keys)
-  "Run ACTION with one structured source commit."
+  "Require a single source commit in ARGS and reject multiple CANDIDATES."
   (when (cdr candidates)
     (user-error "consult-jj: Action accepts exactly one source commit"))
   (apply #'consult-jj-embark--commit-target args))
 
 (cl-defun consult-jj-embark--commit-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run an Embark action with the commit objects carried by its target set."
+  "Call RUN with commit objects as the candidates in ARGS.
+Read the commits from CANDIDATES or a single TARGET."
   (apply run
          (plist-put
           (copy-sequence args)
@@ -793,7 +858,9 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--view-file
     (&rest args &key run action type candidates target &allow-other-keys)
-  "View the selected file or prompt for one at the selected revision."
+  "Adapt ARGS to view a file or prompt for one at the selected revision.
+Call RUN with an ACTION appropriate for TYPE and the file or revision
+selected by CANDIDATES or TARGET."
   (when (cdr candidates)
     (user-error "consult-jj: Select one file or revision to view"))
   (let ((candidate (or (car candidates) target))
@@ -818,7 +885,8 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--revision-files
     (&rest args &key run action candidates target &allow-other-keys)
-  "Pass the source revision, selected paths, and repository to ACTION."
+  "Call RUN with ARGS adapted for a revision file ACTION.
+Pass ACTION the revision, paths, and repository from CANDIDATES or TARGET."
   (let* ((files (or candidates (list target)))
          (contexts (mapcar (lambda (file)
                              (get-text-property 0 'consult-jj-revision-file file))
@@ -840,7 +908,8 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--evolog-target
     (&rest args &key run action target &allow-other-keys)
-  "Open one revision's evolution.  Batch actions have no individual TARGET."
+  "Call RUN with ARGS adapted to open the evolution of a single TARGET.
+Pass its revision to ACTION."
   (unless target (user-error "Open evolution with embark-act on one revision"))
   (let ((revision (consult-jj-embark--carried-revision target))
         (enable-recursive-minibuffers t))
@@ -848,7 +917,8 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--revision-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run an Embark action with structured revision targets in source order."
+  "Call RUN with revision objects as the candidates in ARGS.
+Read them in source order from CANDIDATES or a single TARGET."
   (apply run
          (plist-put
           (copy-sequence args)
@@ -858,7 +928,8 @@ the repository root itself."
 
 (cl-defun consult-jj-embark--diff-revisions
     (&rest args &key run action candidates target &allow-other-keys)
-  "Pass one or two ordered revision candidates to Diff as FROM and TO."
+  "Call RUN with ARGS adapted to compare revisions with ACTION.
+Use CANDIDATES or TARGET for the first revision and optional second one."
   (let ((revisions
          (mapcar #'consult-jj-embark--carried-revision
                  (or candidates (list target)))))
@@ -874,7 +945,7 @@ the repository root itself."
   "Last control panel opened while this minibuffer remains active.")
 
 (defun consult-jj-embark--schedule-ediff-focus (&optional panel)
-  "Select PANEL after Embark restores its action window.
+  "Select PANEL after Embark has restored its action window.
 On minibuffer exit, use its most recent pending panel."
   (let ((control (or panel consult-jj-embark--pending-ediff-panel)))
     (embark--run-after-command
@@ -889,7 +960,7 @@ On minibuffer exit, use its most recent pending panel."
            (select-window window)))))))
 
 (cl-defun consult-jj-embark--ediff (&rest args &key action &allow-other-keys)
-  "Run the target adapter for ACTION and retain Ediff's control-window selection."
+  "Pass ARGS to the adapter for ACTION and focus the Ediff control panel."
   (let ((previous (car (bound-and-true-p ediff-session-registry))))
     (prog1
         (apply (pcase-exhaustive action
@@ -930,7 +1001,9 @@ revisions.  Use CANDIDATES when present, otherwise use TARGET."
 
 (cl-defun consult-jj-embark--diff-targets
     (&rest args &key run action candidates target &allow-other-keys)
-  "Pass structured Diff file or hunk candidates as one target set."
+  "Call RUN with ARGS adapted for a diff ACTION.
+Pass the files or hunks from CANDIDATES or TARGET in display order
+and restore their comparison context for ACTION."
   (let* ((candidates
           (cl-stable-sort
            (copy-sequence (or candidates (list target)))
@@ -959,13 +1032,13 @@ revisions.  Use CANDIDATES when present, otherwise use TARGET."
 
 (cl-defun consult-jj-embark--history-target
     (&rest args &key run type target &allow-other-keys)
-  "Pass the structured operation or evolution entry carried by TARGET."
+  "Call RUN with the history entry of category TYPE carried by TARGET in ARGS."
   (apply run (plist-put args :target (or (get-text-property 0 type target)
                                          (user-error "Missing %s target" type)))))
 
 (cl-defun consult-jj-embark--workspace-target
     (&rest args &key run target &allow-other-keys)
-  "Run an Embark action with the workspace object carried by TARGET."
+  "Call RUN with the workspace carried by TARGET as the target in ARGS."
   (apply run
          (plist-put
           (copy-sequence args)
@@ -976,7 +1049,8 @@ revisions.  Use CANDIDATES when present, otherwise use TARGET."
 
 (cl-defun consult-jj-embark--workspace-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Run an Embark action with the workspace objects carried by its target set."
+  "Call RUN with workspace objects as the candidates in ARGS.
+Read them from CANDIDATES or a single TARGET."
   (apply run
          (plist-put
           (copy-sequence args)
@@ -1010,7 +1084,8 @@ Pass the adapted target set through ARGS to RUN."
 
 (cl-defun consult-jj-embark--evolution-diff-targets
     (&rest args &key action candidates target &allow-other-keys)
-  "Retain the displayed history when comparing a single version."
+  "Adapt ARGS to pass the displayed evolution history to the comparison ACTION.
+Read the history from TARGET or the first of CANDIDATES."
   (let ((history (get-text-property 0 'consult-jj-evolog-history
                                     (or target (car candidates)))))
     (apply #'consult-jj-embark--history-diff-targets
@@ -1019,7 +1094,8 @@ Pass the adapted target set through ARGS to RUN."
 
 (cl-defun consult-jj-embark--history-diff-targets
     (&rest args &key run action type candidates target &allow-other-keys)
-  "Pass up to two history entries to ACTION in lower-to-upper row order."
+  "Call RUN with ARGS adapted to compare up to two entries of category TYPE.
+Pass ACTION the entries from CANDIDATES or TARGET in lower-to-upper row order."
   (let ((rows (or candidates (list target)))
         (enable-recursive-minibuffers t))
     (when (> (length rows) 2)
@@ -1039,7 +1115,8 @@ Pass the adapted target set through ARGS to RUN."
 
 (cl-defun consult-jj-embark--bookmark-targets
     (&rest args &key run candidates target &allow-other-keys)
-  "Pass a single TARGET directly, or all act-all CANDIDATES as a list."
+  "Call RUN with bookmarks or commits from ARGS.
+Pass a single TARGET directly, or all CANDIDATES as a list."
   (let ((enable-recursive-minibuffers t))
     (apply run (plist-put args :candidates
                           (if target (consult-jj-embark--carried-bookmark-or-commit target)
@@ -1047,7 +1124,8 @@ Pass the adapted target set through ARGS to RUN."
 
 (cl-defun consult-jj-embark--bookmark-or-commit-target
     (&rest args &key run target candidates &allow-other-keys)
-  "Run a bookmark action with the structured bookmark or commit at TARGET."
+  "Call RUN with one bookmark or commit from ARGS.
+Read it from TARGET or a single entry in CANDIDATES."
   (when (cdr candidates)
     (user-error "Select one bookmark or commit"))
   (let ((enable-recursive-minibuffers t))
@@ -1074,6 +1152,7 @@ Pass the adapted target set through ARGS to RUN."
      (consult-jj-file-history-entry-file entry))))
 
 (defun consult-jj-embark-unload-function ()
+  "Disable Embark integration before unloading the feature."
   (when consult-jj-embark-mode (consult-jj-embark-mode -1))
   nil)
 

@@ -6,10 +6,10 @@
 
 (ert-deftest consult-jj-bookmark-delete-embark-bindings ()
   (skip-unless (require 'consult-jj-embark nil t))
-  (should (eq (lookup-key consult-jj-bookmark-map (kbd "b")) #'consult-jj-bookmark-set))
-  (should (eq (lookup-key consult-jj-bookmark-map (kbd "k")) #'consult-jj-bookmark-delete))
-  (should (eq (lookup-key consult-jj-commit-map (kbd "b b")) #'consult-jj-bookmark-set))
-  (should (eq (lookup-key consult-jj-commit-map (kbd "b k")) #'consult-jj-bookmark-delete)))
+  (should (eq (lookup-key consult-jj-embark-bookmark-map (kbd "b")) #'consult-jj-bookmark-set))
+  (should (eq (lookup-key consult-jj-embark-bookmark-map (kbd "k")) #'consult-jj-bookmark-delete))
+  (should (eq (lookup-key consult-jj-embark-commit-map (kbd "b b")) #'consult-jj-bookmark-set))
+  (should (eq (lookup-key consult-jj-embark-commit-map (kbd "b k")) #'consult-jj-bookmark-delete)))
 
 (ert-deftest consult-jj-bookmark-delete-interactive-reads-bookmarks-once ()
   (let ((consult-jj-commit-modified-hook nil)

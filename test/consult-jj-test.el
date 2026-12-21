@@ -14,26 +14,26 @@
         (progn
           (consult-jj-embark-mode -1)
           (let ((consult-jj-commit-actions nil)
-                (consult-jj-commit-map (make-sparse-keymap))
+                (consult-jj-embark-commit-map (make-sparse-keymap))
                 (action (make-symbol "commit-action")))
             (dolist (early '(t nil))
               (setq consult-jj-commit-actions nil)
               (when early (consult-jj-register-commit-action "P" action))
               (consult-jj-embark-mode 1)
               (consult-jj-register-commit-action "P" action)
-              (should (eq (lookup-key consult-jj-commit-map (kbd "P")) action))
+              (should (eq (lookup-key consult-jj-embark-commit-map (kbd "P")) action))
               (should (= (cl-count action embark-multitarget-actions) 1))
               (should (equal (alist-get action embark-around-action-hooks)
                              '(consult-jj-embark--single-commit-target)))
               (consult-jj-embark-mode -1)
-              (should-not (lookup-key consult-jj-commit-map (kbd "P")))
+              (should-not (lookup-key consult-jj-embark-commit-map (kbd "P")))
               (should-not (memq action embark-multitarget-actions))
               (should-not (assq action embark-around-action-hooks)))
-            (define-key consult-jj-commit-map (kbd "P") #'ignore)
+            (define-key consult-jj-embark-commit-map (kbd "P") #'ignore)
             (consult-jj-embark-mode 1)
-            (should (eq (lookup-key consult-jj-commit-map (kbd "P")) #'ignore))
+            (should (eq (lookup-key consult-jj-embark-commit-map (kbd "P")) #'ignore))
             (consult-jj-embark-mode -1)
-            (should (eq (lookup-key consult-jj-commit-map (kbd "P")) #'ignore))))
+            (should (eq (lookup-key consult-jj-embark-commit-map (kbd "P")) #'ignore))))
       (consult-jj-embark-mode (if was-enabled 1 -1)))))
 
 (defun consult-jj-test--bookmark-choices (command keys)
@@ -147,13 +147,13 @@
               ((symbol-function 'display-buffer) #'ignore))
       (pcase-dolist
           (`(,type ,map ,key ,target ,expected)
-           `((consult-jj-commit ,consult-jj-commit-map "F"
+           `((consult-jj-commit ,consult-jj-embark-commit-map "F"
                                 ,(propertize "row" 'consult-jj-commit (consult-jj-commit-create :commit-id "abc"))
                                 ("abc" "picked-file"))
-             (consult-jj-bookmark ,consult-jj-bookmark-map "F"
+             (consult-jj-bookmark ,consult-jj-embark-bookmark-map "F"
                                   ,(propertize "row" 'consult-jj-bookmark (consult-jj-bookmark-create :revision "main"))
                                   ("main" "picked-file"))
-             (consult-jj-tag ,consult-jj-tag-map "F"
+             (consult-jj-tag ,consult-jj-embark-tag-map "F"
                              ,(propertize "row" 'consult-jj-tag (consult-jj-tag-create :revision "v1"))
                              ("v1" "picked-file"))
              (file ,consult-jj-embark-file-map "J f" "/tmp/nested/file"

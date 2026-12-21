@@ -28,7 +28,7 @@ title message. For example, if you want to use the first line of the oldest comm
 of the bookmark, use:
 
 #+BEGIN_SRC emacs-lisp
-(setq consult-jj-gh-pr-title-function #'consult-jj-gh-title-function-use-commit-message)
+(setq consult-jj-gh-pr-title-function #'consult-jj-gh-pr-title-function-use-commit-message)
 #+END_SRC
 
 With no PR body or template text, =consult-gh= asks whether to fill the body

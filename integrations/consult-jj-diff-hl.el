@@ -23,7 +23,8 @@
 (defvar consult-jj-diff-hl--installed-hook nil
   "Non-nil when the mode installed its repository-modified hook.")
 
-(defvar consult-jj-diff-hl--installed-advice nil)
+(defvar consult-jj-diff-hl--installed-advice nil
+  "Non-nil when the mode installed its reference revision advice.")
 
 ;;;###autoload
 (define-minor-mode consult-jj-diff-hl-mode
@@ -61,6 +62,9 @@ For JJ projects, the default comparison starts at the first parent of `@'."
 
 (defun consult-jj-diff-hl--diff-against-reference
     (original file backend buffer &optional new-rev)
+  "Call ORIGINAL with FILE, BACKEND, BUFFER, and NEW-REV.
+For JJ, use the working copy's first parent as the reference when
+NEW-REV and `diff-hl-reference-revision' are both nil."
   (if-let* (((eq backend 'JJ))
             ((null diff-hl-reference-revision))
             ((null new-rev))

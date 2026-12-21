@@ -213,18 +213,18 @@ make sure the package's =integrations/= directory is on your load path. For exam
   :demand t
   :custom
   ;; Skip prompting for a destination branch when creating PRs. Instead always detect the trunk branch
-  (consult-jj-pr-create-destination-branch-function #'consult-jj-pr-create-destination-branch-use-trunk)
+  (consult-jj-gh-pr-create-destination-branch-function #'consult-jj-gh-pr-create-destination-branch-use-trunk)
   ;; Auto-fill the first commit in the boomkark's stack as the title message
-  (consult-jj-gh-pr-title-function #'consult-jj-gh-title-function-use-commit-message)
+  (consult-jj-gh-pr-title-function #'consult-jj-gh-pr-title-function-use-commit-message)
   :ensure nil
   :bind (("C-c jpc" . consult-jj-gh-pr-create)
          ("C-c jpe" . consult-jj-gh-pr-edit)
          ("C-c jpk" . consult-jj-gh-pr-close)
          ("C-c jpo" . consult-jj-gh-pr-open-externally)
          ("C-c jpR" . consult-jj-gh-pr-reopen)
-         ("C-c jpr" . consult-jj-pr-mark-ready)
-         ("C-c jpd" . consult-jj-pr-mark-draft)
-         ("C-c jpt" . consult-jj-pr-toggle-draft)))
+         ("C-c jpr" . consult-jj-gh-pr-mark-ready)
+         ("C-c jpd" . consult-jj-gh-pr-mark-draft)
+         ("C-c jpt" . consult-jj-gh-pr-toggle-draft)))
 #+END_SRC
 
 * Usage
