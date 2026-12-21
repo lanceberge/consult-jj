@@ -293,6 +293,18 @@ Preserve input order for bookmarks on the same commit and outside the stack."
  #'consult-jj--collect-session-bookmarks
  #'consult-jj--present-session-bookmarks)
 
+;; TODO: Enable interactive usage
+(defun consult-jj--read-remote-bookmark (root &optional prompt)
+  "Read a remote bookmark known in ROOT using PROMPT."
+  (let ((default-directory root)
+        (refs (seq-filter (lambda (ref)
+                            (and (consult-jj-bookmark-remote ref)
+                                 (not (equal (consult-jj-bookmark-remote ref) "git"))
+                                 (not (consult-jj-bookmark-absent-p ref))))
+                          (consult-jj-bookmark-collect root))))
+    (unless refs (user-error "No remote bookmarks found.  Fetch bookmarks with jj git fetch"))
+    (consult-jj-read-bookmark refs (or prompt "Remote bookmark: "))))
+
 (defun consult-jj-read-bookmark (bookmarks &optional prompt default)
   "Read and return one structured bookmark from BOOKMARKS, or nil.
 PROMPT defaults to `Jujutsu bookmarks: '.  DEFAULT, when non-nil, is the
