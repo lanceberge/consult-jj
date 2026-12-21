@@ -33,7 +33,7 @@
 (defcustom consult-jj-gh-pr-latest-bookmark-function
   #'consult-jj-gh-pr--latest-bookmarks
   "Function called with the workspace root to find candidate head branches.
-Return a list of local bookmark names, or nil to read a GitHub branch.
+Return a list of local bookmark names, or nil to choose a remote bookmark.
 The default prefers bookmarks on @, then bookmarks on any parent of @."
   :type 'function)
 
@@ -117,35 +117,32 @@ Run jj in ROOT.  Return nil when no title is available."
 (defun consult-jj-gh-pr--read-head (root prompt &optional bookmark)
   "Return the GitHub repository and head branch for ROOT.
 Use BOOKMARK when supplied.  Otherwise, when PROMPT is non-nil,
-read the branch directly from GitHub."
+choose a remote bookmark known to Jujutsu."
   (let* ((default-directory root)
-         (repo (or (pcase (consult-jj-gh-pr--gh "repo" "view" "--json" "nameWithOwner"
-                                                "--jq" ".nameWithOwner")
-                     (`(0 ,name) (unless (string-empty-p name) name)))
-                   (when-let* ((choice (consult-gh-search-repos
-                                        nil t "Select GitHub head repository: ")))
-                     (get-text-property 0 :repo choice))
-                   (user-error "No GitHub head repository selected")))
-         (bookmarks (cond (bookmark (list bookmark))
-                          ((not prompt)
-                           (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function root)))))
-         (branch (pcase bookmarks
-                   ('nil (consult-jj-gh-pr--read-branch repo))
-                   (`(,only) only)
-                   (_ (consult-jj-gh-pr--read-head-bookmark root bookmarks)))))
+         (names (cond (bookmark (list bookmark))
+                      ((not prompt)
+                       (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function root)))))
+         (remote-ref (unless names (consult-jj--read-remote-bookmark root "Remote head bookmark: ")))
+         (branch (cond (remote-ref (consult-jj-bookmark-name remote-ref))
+                       ((cdr names) (consult-jj-gh-pr--read-head-bookmark root names))
+                       (t (car names)))))
     (when (string-empty-p (or branch ""))
       (user-error "No head branch selected"))
-    (list repo (substring-no-properties branch))))
+    (list (consult-jj-gh-pr--read-repo root (and remote-ref (consult-jj-bookmark-remote remote-ref)))
+          (substring-no-properties branch))))
 
-(defun consult-jj-gh-pr--read-branch (repo)
-  "Read an existing GitHub branch from REPO."
-  (pcase (consult-jj-gh-pr--gh "api" (format "repos/%s/branches" repo)
-                              "--paginate" "--jq" ".[].name")
-    (`(0 ,output)
-     (when-let* ((branches (split-string output "\n" t)))
-       (consult--read branches :prompt "Head branch: " :require-match t
-                      :category 'consult-gh-branches :sort t)))
-    (`(,_ ,message) (user-error "Could not list branches for %s: %s" repo message))))
+(defun consult-jj-gh-pr--read-repo (root remote)
+  "Resolve the GitHub repository for REMOTE in ROOT, or prompt for it.
+With nil REMOTE, use the GitHub CLI's repository for the current directory."
+  (let* ((default-directory root)
+         (url (when remote (consult-jj-git-remote-web-url root remote))))
+    (or (when (or url (null remote))
+          (pcase (apply #'consult-jj-gh-pr--gh "repo" "view" "--json" "nameWithOwner"
+                        "--jq" ".nameWithOwner" (when url (list url)))
+            (`(0 ,name) (unless (string-empty-p name) name))))
+        (when-let* ((choice (consult-gh-search-repos nil t "Select GitHub head repository: ")))
+          (get-text-property 0 :repo choice))
+        (user-error "No GitHub head repository selected"))))
 
 (defun consult-jj-gh-pr--gh (&rest args)
   "Run gh with ARGS and return its exit status and trimmed output."
@@ -186,7 +183,7 @@ read the branch directly from GitHub."
 (defun consult-jj-gh-pr--read-pr (state prompt)
   "Select a PR in STATE for the detected head.
 With nil STATE, consider pull requests in any state.
-When PROMPT is non-nil, read the head branch from GitHub."
+When PROMPT is non-nil, choose a remote head bookmark."
   (pcase-let* ((default-directory (consult-jj-gh-pr--root))
                (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
                (`(,owner ,name) (split-string repo "/"))
@@ -219,7 +216,7 @@ When PROMPT is non-nil, read the head branch from GitHub."
   "Create a GitHub pull request from the selected head branch.
 For a commit TARGET, run `consult-jj-git-push' and use its bookmark.
 Otherwise use `consult-jj-gh-pr-latest-bookmark-function' to find a bookmark
-or choose among several.  With no bookmark, choose a GitHub branch.
+or choose among several.  With no bookmark, choose a remote bookmark.
 Use `consult-jj-gh-pr-create-destination-branch-function' to choose the
 destination branch.  With a prefix argument, choose both branches.
 `consult-jj-gh-pr-title-function' can supply the title."
@@ -241,7 +238,7 @@ destination branch.  With a prefix argument, choose both branches.
 (defun consult-jj-gh-pr-open-externally (&optional prompt)
   "Open a pull request for the selected head branch in the browser.
 Choose a pull request when several match.  Select the head branch as in
-`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a GitHub branch.
+`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a remote bookmark.
 `consult-gh-browse-url-func' controls how the URL is opened."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr nil prompt)))
@@ -253,7 +250,7 @@ Choose a pull request when several match.  Select the head branch as in
 (defun consult-jj-gh-pr-edit (&optional prompt)
   "Edit an open pull request for the selected head branch.
 Choose a pull request when several match.  Select the head branch as in
-`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a GitHub branch."
+`consult-jj-gh-pr-create'.  With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     ;; consult-gh edits the displayed PR when invoked in a PR view buffer.
@@ -265,7 +262,7 @@ Choose a pull request when several match.  Select the head branch as in
 (defun consult-jj-gh-pr-close (&optional prompt)
   "Close an open pull request for the selected head branch.
 Select the head branch as in `consult-jj-gh-pr-create'.
-With PROMPT or a prefix, choose a GitHub branch."
+With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     (consult-gh-pr-close pr)))
@@ -274,7 +271,7 @@ With PROMPT or a prefix, choose a GitHub branch."
 (defun consult-jj-gh-pr-reopen (&optional prompt)
   "Reopen a closed pull request for the selected head branch.
 Select the head branch as in `consult-jj-gh-pr-create'.
-With PROMPT or a prefix, choose a GitHub branch."
+With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "CLOSED" prompt)))
     (consult-gh-pr-reopen pr)))
@@ -283,7 +280,7 @@ With PROMPT or a prefix, choose a GitHub branch."
 (defun consult-jj-gh-pr-mark-ready (&optional prompt)
   "Mark an open pull request for the selected head branch ready for review.
 Select the head branch as in `consult-jj-gh-pr-create'.
-With PROMPT or a prefix, choose a GitHub branch."
+With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (consult-gh-pr-mark-ready (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
@@ -295,7 +292,7 @@ With PROMPT or a prefix, choose a GitHub branch."
 (defun consult-jj-gh-pr-mark-draft (&optional prompt)
   "Mark an open pull request for the selected head branch as a draft.
 Select the head branch as in `consult-jj-gh-pr-create'.
-With PROMPT or a prefix, choose a GitHub branch."
+With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (consult-gh-pr-mark-draft (consult-jj-gh-pr--read-pr "OPEN" prompt)))
 
@@ -307,7 +304,7 @@ With PROMPT or a prefix, choose a GitHub branch."
 (defun consult-jj-gh-pr-toggle-draft (&optional prompt)
   "Toggle draft status for an open pull request on the selected head branch.
 Select the head branch as in `consult-jj-gh-pr-create'.
-With PROMPT or a prefix, choose a GitHub branch."
+With PROMPT or a prefix, choose a remote bookmark."
   (interactive "P")
   (let ((pr (consult-jj-gh-pr--read-pr "OPEN" prompt)))
     (if (get-text-property 0 :draft pr)

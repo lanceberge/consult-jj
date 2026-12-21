@@ -151,13 +151,17 @@ or visit Jujutsu's web URL for the remote."
         (if (file-directory-p path) (dired path)
           (user-error "Remote directory is unavailable: %s" path))
       (let* ((name (consult-jj-git-remote-name remote))
-             (web-url (string-trim
-                       (consult-jj-jj-run
-                        root "--ignore-working-copy" "log" "--no-graph"
-                        "-r" "root()" "-T"
-                        (format "git_web_url(%s)" (json-encode-string name))))))
-        (if (string-match-p "\\`https?://" web-url) (browse-url web-url)
+             (web-url (consult-jj-git-remote-web-url root name)))
+        (if web-url (browse-url web-url)
           (user-error "No web URL available for %s" name))))))
+
+(defun consult-jj-git-remote-web-url (root name)
+  "Return the web URL for remote NAME in ROOT, or nil if unavailable."
+  (let ((url (string-trim
+              (consult-jj-jj-run root "--ignore-working-copy" "log" "--no-graph"
+                                 "-r" "root()" "-T"
+                                 (format "git_web_url(%s)" (json-encode-string name))))))
+    (and (string-match-p "\\`https?://" url) url)))
 
 (defun consult-jj-read-git-remote (&optional prompt)
   "Read a Git remote candidate in the current repository using PROMPT."
