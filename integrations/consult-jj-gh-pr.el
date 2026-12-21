@@ -119,7 +119,9 @@ Run jj in ROOT.  Return nil when no title is available."
 Use BOOKMARK when supplied.  Otherwise, when PROMPT is non-nil,
 read the branch directly from GitHub."
   (let* ((default-directory root)
-         (repo (or (consult-gh--get-repo-from-directory)
+         (repo (or (pcase (consult-jj-gh-pr--gh "repo" "view" "--json" "nameWithOwner"
+                                                "--jq" ".nameWithOwner")
+                     (`(0 ,name) (unless (string-empty-p name) name)))
                    (when-let* ((choice (consult-gh-search-repos
                                         nil t "Select GitHub head repository: ")))
                      (get-text-property 0 :repo choice))
@@ -128,12 +130,30 @@ read the branch directly from GitHub."
                           ((not prompt)
                            (seq-uniq (funcall consult-jj-gh-pr-latest-bookmark-function root)))))
          (branch (pcase bookmarks
-                   ('nil (consult-gh--read-branch repo nil "Head branch: " t))
+                   ('nil (consult-jj-gh-pr--read-branch repo))
                    (`(,only) only)
                    (_ (consult-jj-gh-pr--read-head-bookmark root bookmarks)))))
     (when (string-empty-p (or branch ""))
       (user-error "No head branch selected"))
     (list repo (substring-no-properties branch))))
+
+(defun consult-jj-gh-pr--read-branch (repo)
+  "Read an existing GitHub branch from REPO."
+  (pcase (consult-jj-gh-pr--gh "api" (format "repos/%s/branches" repo)
+                              "--paginate" "--jq" ".[].name")
+    (`(0 ,output)
+     (when-let* ((branches (split-string output "\n" t)))
+       (consult--read branches :prompt "Head branch: " :require-match t
+                      :category 'consult-gh-branches :sort t)))
+    (`(,_ ,message) (user-error "Could not list branches for %s: %s" repo message))))
+
+(defun consult-jj-gh-pr--gh (&rest args)
+  "Run gh with ARGS and return its exit status and trimmed output."
+  (with-temp-buffer
+    (let ((status (condition-case nil
+                      (apply #'call-process "gh" nil t nil args)
+                    (file-missing (user-error "GitHub CLI (gh) is not installed")))))
+      (list status (string-trim (buffer-string))))))
 
 (defun consult-jj-gh-pr--root ()
   "Return the root of the current Jujutsu workspace."
@@ -146,7 +166,7 @@ read the branch directly from GitHub."
      repository(owner: $owner, name: $repo) {
        ref(qualifiedName: $ref) {
          associatedPullRequests(states: $states, first: 100, after: $endCursor) {
-           nodes { number title state isDraft baseRefName repository { nameWithOwner } }
+           nodes { number title url state isDraft baseRefName repository { nameWithOwner } }
            pageInfo { hasNextPage endCursor }
          }
        }
@@ -161,7 +181,7 @@ read the branch directly from GitHub."
     (propertize (format "%s#%s  %s  (into %s)" base number
                         (alist-get 'title pr) (alist-get 'baseRefName pr))
                 :repo base :baserepo base :number number :state (alist-get 'state pr) :type "pr"
-                :draft (eq t (alist-get 'isDraft pr)))))
+                :url (alist-get 'url pr) :draft (eq t (alist-get 'isDraft pr)))))
 
 (defun consult-jj-gh-pr--read-pr (state prompt)
   "Select a PR in STATE for the detected head.
@@ -171,20 +191,14 @@ When PROMPT is non-nil, read the head branch from GitHub."
                (`(,repo ,branch) (consult-jj-gh-pr--read-head default-directory prompt))
                (`(,owner ,name) (split-string repo "/"))
                (`(,status ,output)
-                (with-temp-buffer
-                  (let ((status
-                         (condition-case nil
-                             (apply #'call-process "gh" nil t nil
-                                    "api" "graphql" "--paginate" "--slurp"
-                                    "-f" (concat "query=" consult-jj-gh-pr--query)
-                                    "-f" (concat "owner=" owner) "-f" (concat "repo=" name)
-                                    "-f" (concat "ref=refs/heads/" branch)
-                                    (when state (list "-F" (concat "states[]=" state))))
-                           (file-missing (user-error "GitHub CLI (gh) is not installed")))))
-                    (list status (buffer-string))))))
+                (apply #'consult-jj-gh-pr--gh "api" "graphql" "--paginate" "--slurp"
+                       "-f" (concat "query=" consult-jj-gh-pr--query)
+                       "-f" (concat "owner=" owner) "-f" (concat "repo=" name)
+                       "-f" (concat "ref=refs/heads/" branch)
+                       (when state (list "-F" (concat "states[]=" state))))))
     (unless (equal status 0)
       (user-error "Could not list pull requests for %s:%s: %s"
-                  repo branch (string-trim output)))
+                  repo branch output))
     (let* ((pages (json-parse-string output :object-type 'alist :array-type 'list
                                      :null-object nil))
            (prs (cl-loop for page in pages
