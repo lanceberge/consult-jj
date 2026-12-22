@@ -48,6 +48,7 @@ jobs:
           EOF
       - name: Run Melpazoid
         env:
+          EXIST_OK: "true"
           LOCAL_REPO: ${{ github.workspace }}
           RECIPE_FILE: recipes/${{ inputs.package }}
           WARN_IS_ERROR: true
