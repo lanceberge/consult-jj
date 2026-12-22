@@ -116,6 +116,46 @@
        (unless had-embark (consult-jj-embark-mode -1))
        (unless had-vertico (vertico-mode -1))))))
 
+(ert-deftest consult-jj-log-keeps-author-narrowing-across-refresh-and-expansion ()
+  (consult-jj-test--with-squash-repo
+   (consult-jj-jj-run root "metaedit" "--author" "Other <other@example.org>"
+                      "-m" "Other author")
+   (consult-jj-jj-run root "describe" "dest" "-m" "Older mine")
+   (consult-jj-jj-run root "new" "-m" "Initial mine")
+   (let ((consult-jj-log-revsets '("@ | @-" "@ | @- | @-- | @---"))
+         (keys (make-sparse-keymap))
+         observed)
+     (define-key keys (kbd "<f5>")
+                 (lambda ()
+                   (interactive)
+                   (push
+                    (mapcar
+                     (lambda (row)
+                       (consult-jj-commit-description
+                        (get-text-property 0 'consult-jj-commit row)))
+                     (all-completions "" minibuffer-completion-table
+                                      minibuffer-completion-predicate))
+                    observed)))
+     (define-key keys (kbd "<f6>")
+                 (lambda ()
+                   (interactive)
+                   (consult-jj-jj-run root "new" "-m" "Refreshed mine")
+                   (consult-jj-session-refresh-once root)))
+     (define-key keys (kbd "<f7>")
+                 (lambda () (interactive) (throw 'done (nreverse observed))))
+     (should
+      (equal
+       (catch 'done
+         (minibuffer-with-setup-hook
+             (lambda ()
+               (use-local-map (make-composed-keymap keys (current-local-map))))
+           (ert-simulate-keys (kbd "m SPC <f5> <f6> <f5> M-+ <f5> DEL <f5> <f7>")
+                              (consult-jj-log))))
+       '(("Initial mine\n")
+         ("Refreshed mine\n" "Initial mine\n")
+         ("Refreshed mine\n" "Initial mine\n" "Older mine\n")
+         ("Refreshed mine\n" "Initial mine\n" "Other author\n" "Older mine\n")))))))
+
 (ert-deftest consult-jj-refreshed-file-picker-opens-added-file ()
   (consult-jj-test--with-squash-repo
    (let ((destination (car (consult-jj-collect-commits root "dest")))

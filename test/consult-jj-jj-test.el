@@ -51,6 +51,22 @@ index 1111111..2222222 100644
         (should (equal (consult-jj-hunk-new-path hunk) "file.txt"))
         (should (equal (consult-jj-hunk-source-rev hunk) "@"))))))
 
+(ert-deftest consult-jj-collect-commits-classifies-authorship-after-rewrite ()
+  (skip-unless (executable-find consult-jj-jj-executable))
+  (ert-with-temp-directory directory
+    (with-environment-variables (("JJ_CONFIG" null-device)
+                                 ("JJ_USER" "Test")
+                                 ("JJ_EMAIL" "test@example.org"))
+      (consult-jj-jj-run directory "git" "init")
+      (consult-jj-jj-run directory "metaedit" "--author" "Other <other@example.org>")
+      (consult-jj-jj-run directory "describe" "-m" "Rewritten by Test")
+      (consult-jj-jj-run directory "new" "-m" "Authored by Test")
+      (pcase-let ((`(,mine ,other) (consult-jj-collect-commits directory "@ | @-")))
+        (should (equal (consult-jj-commit-author-email mine) "test@example.org"))
+        (should (consult-jj-commit-mine-p mine))
+        (should (equal (consult-jj-commit-author-email other) "other@example.org"))
+        (should-not (consult-jj-commit-mine-p other))))))
+
 (ert-deftest consult-jj-collect-bookmarks-classifies-target-authorship ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory directory

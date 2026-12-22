@@ -47,9 +47,17 @@ dynamically bound to the repository root while the function runs."
 (defconst consult-jj-log-preview-buffer-name "*consult-jj-log-preview*"
   "Base name of the temporary commit preview buffer.")
 
+(defconst consult-jj-commit-display--filters
+  '((?b "Bookmarked" consult-jj-commit-display--bookmarked-p)
+    (?c "Conflicted" consult-jj-commit-conflicted-p)
+    (?d "Divergent" consult-jj-commit-divergent-p)
+    (?m "Mine" consult-jj-commit-mine-p)
+    (?t "Tagged" consult-jj-commit-tags))
+  "Commit filters as (KEY LABEL PREDICATE) entries.")
+
 (defconst consult-jj-commit-narrow
-  '(:keys ((?b . "Bookmarked") (?c . "Conflicted")
-           (?d . "Divergent") (?t . "Tagged"))
+  `(:keys ,(mapcar (pcase-lambda (`(,key ,label ,_)) (cons key label))
+                   consult-jj-commit-display--filters)
           :predicate consult-jj-commit-display--narrow-p)
   "Consult narrowing for commit candidates.")
 
@@ -74,13 +82,14 @@ candidate refresh."
   (when-let* ((commit (if (stringp candidate)
                           (get-text-property 0 'consult-jj-commit candidate)
                         candidate))
-              ((consult-jj-commit-p commit)))
-    (pcase consult--narrow
-      (?b (or (consult-jj-commit-bookmarks commit)
-              (consult-jj-commit-remote-bookmarks commit)))
-      (?c (consult-jj-commit-conflicted-p commit))
-      (?d (consult-jj-commit-divergent-p commit))
-      (?t (consult-jj-commit-tags commit)))))
+              ((consult-jj-commit-p commit))
+              (filter (assq consult--narrow consult-jj-commit-display--filters)))
+    (funcall (caddr filter) commit)))
+
+(defun consult-jj-commit-display--bookmarked-p (commit)
+  "Return non-nil when COMMIT has a local or remote bookmark."
+  (or (consult-jj-commit-bookmarks commit)
+      (consult-jj-commit-remote-bookmarks commit)))
 
 (defun consult-jj--commit-candidate (commit index)
   "Build a completion candidate for COMMIT disambiguated by INDEX."
@@ -366,7 +375,7 @@ should be ordered from narrowest to broadest."
 ;;;###autoload
 (defun consult-jj-log (&optional prefix)
   "Select and visit a Jujutsu commit from the current project's log.
-Type b SPC to narrow the log to commits with a local or remote bookmark.
+Type b SPC for bookmarked commits or m SPC for commits you authored.
 With a universal PREFIX, start at the broadest configured revset tier.
 Numeric prefixes have no meaning and signal a `user-error'."
   (interactive "P")

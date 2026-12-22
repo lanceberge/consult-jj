@@ -162,20 +162,37 @@
 (ert-deftest consult-jj-revset-types-literal-spaces-and-narrows-explicitly ()
   (skip-unless (executable-find consult-jj-jj-executable))
   (ert-with-temp-directory root
-                           (consult-jj-jj-run root "git" "init")
-                           (consult-jj-jj-run root "bookmark" "create" "b")
-                           (consult-jj-jj-run root "new" "-m" "child")
-                           (dolist (case '(("b SPC | SPC @" . 2) ("b SPC | SPC @ C-c C-n b" . 1)
-                                           ("b SPC | SPC @ C-c C-n b C-c C-n SPC" . 2)))
-                             (catch 'verified
-                               (consult-jj-revset-test--drive
-                                (lambda () (consult-jj-read-revset-commit root))
-                                (lambda ()
-                                  (should (equal (minibuffer-contents-no-properties) "b | @"))
-                                  (consult-jj-revset-test--wait
-                                   (lambda () (= (length (consult-jj-revset-test--rows)) (cdr case))))
-                                  (throw 'verified t))
-                                (kbd (car case)))))))
+    (with-environment-variables (("JJ_CONFIG" null-device)
+                                 ("JJ_USER" "Test")
+                                 ("JJ_EMAIL" "test@example.org"))
+      (consult-jj-jj-run root "git" "init")
+      (consult-jj-jj-run root "metaedit" "--author" "Other <other@example.org>"
+                         "-m" "Other author")
+      (consult-jj-jj-run root "bookmark" "create" "b")
+      (consult-jj-jj-run root "new" "-m" "My commit")
+      (dolist (prefix '("C-c C-n" "C-c C-o"))
+        (let ((consult-jj-revset-narrow-key prefix))
+          (pcase-dolist (`(,keys . ,expected)
+                         `(("" "My commit\n" "Other author\n")
+                           (,(concat prefix " b") "Other author\n")
+                           (,(concat prefix " m") "My commit\n")
+                           (,(concat prefix " m " prefix " SPC")
+                            "My commit\n" "Other author\n")))
+            (catch 'verified
+              (consult-jj-revset-test--drive
+               (lambda () (consult-jj-read-revset-commit root))
+               (lambda ()
+                 (should (equal (minibuffer-contents-no-properties) "b | @"))
+                 (consult-jj-revset-test--wait
+                  (lambda ()
+                    (equal
+                     (mapcar (lambda (row)
+                               (consult-jj-commit-description
+                                (get-text-property 0 'consult-jj-commit row)))
+                             (consult-jj-revset-test--rows))
+                     expected)))
+                 (throw 'verified t))
+               (kbd (concat "b SPC | SPC @ " keys))))))))))
 
 (ert-deftest consult-jj-revset-reads-log-output-alongside-a-snapshot-warning ()
   (skip-unless (executable-find consult-jj-jj-executable))

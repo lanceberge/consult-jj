@@ -67,6 +67,7 @@ These references have the special remote name `git' and are displayed with an
    "r.remote(), \"@\" ++ r.remote(), \"\")).join(\"\\0\")).escape_json(),"
    "\",\\\"working_copies\\\":\", stringify(" commit
    ".working_copies().map(|w| w.name()).join(\"\\0\")).escape_json(),"
+   "\",\\\"mine\\\":\", json(" commit ".mine()),"
    "\",\\\"divergent\\\":\", json(" commit ".divergent()),"
    "\",\\\"immutable\\\":\", json(" commit ".immutable()),"
    "\",\\\"empty\\\":\", json(" commit ".empty()),"
@@ -420,6 +421,7 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
      :tags (split-string (or (alist-get 'tags record) "") "\0" t)
      :working-copy-workspaces
      (split-string (or (alist-get 'working_copies record) "") "\0" t)
+     :mine-p (alist-get 'mine record)
      :divergent-p (alist-get 'divergent record)
      :immutable-p (alist-get 'immutable record)
      :empty-p (alist-get 'empty record)

@@ -415,23 +415,24 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 Type =br SPC= in an empty minibuffer to show remote bookmarks, then type a
 search term. Press =DEL= with empty input to return to the full revision list.
 
-| Key | Narrow to                              |
-|-----+----------------------------------------|
-| b   | All bookmarks                          |
-| bl  | Local bookmarks                        |
-| br  | Remote bookmarks                       |
-| bt  | Bookmarks pointing to =trunk()=          |
-| bc  | Conflicted bookmarks                   |
-| bm  | Bookmarks on commits you authored      |
-| c   | All commits                            |
-| cb  | Commits with local or remote bookmarks |
-| cc  | Conflicted commits                     |
-| cd  | Divergent commits                      |
-| ct  | Tagged commits                         |
-| t   | All tags                               |
-| tx  | SemVer major releases                  |
-| ty  | SemVer minor releases                  |
-| tz  | SemVer patch releases                  |
+| Key | Narrow to                                 |
+|-----+-------------------------------------------|
+| b   | All bookmarks                             |
+| bl  | Local bookmarks                           |
+| br  | Remote bookmarks                          |
+| bt  | Bookmarks pointing to =trunk()=             |
+| bc  | Conflicted bookmarks                      |
+| bm  | Mine -- bookmarks on commits you authored |
+| c   | All commits                               |
+| cb  | Commits with local or remote bookmarks    |
+| cc  | Conflicted commits                        |
+| cd  | Divergent commits                         |
+| cm  | Mine -- Commits you authored              |
+| ct  | Tagged commits                            |
+| t   | All tags                                  |
+| tx  | SemVer major releases                     |
+| ty  | SemVer minor releases                     |
+| tz  | SemVer patch releases                     |
 
 *** =consult-jj-tag=
 
@@ -453,12 +454,24 @@ search term. Press =DEL= with empty input to return to the full revision list.
 
 *** =consult-jj-log= and =consult-jj-timemachine=
 
-| Key | Narrow to              |
-|-----+------------------------|
-| b   | Commits with bookmarks |
-| c   | Conflicted commits     |
-| d   | Divergent commits      |
-| t   | Tagged commits         |
+Type =m SPC= to show commits whose author email matches your configured
+Jujutsu email. In =consult-jj-timemachine=, this shows your commits that
+modified the selected file. Use =cm SPC= in =consult-jj-revision=.
+
+| Key | Narrow to                    |
+|-----+------------------------------|
+| b   | Commits with bookmarks       |
+| c   | Conflicted commits           |
+| d   | Divergent commits            |
+| m   | Mine -- commits you authored |
+| t   | Tagged commits               |
+
+*** =consult-jj-revset=
+
+Type a revset such as =@ | @-=, then press =C-c C-n m= to show your commits
+in the results. Spaces remain part of the expression. Press =C-c C-n SPC=
+to widen. If you customize =consult-jj-revset-narrow-key=, use that prefix
+in place of =C-c C-n=.
 
 *** =consult-jj-modified-files=
 

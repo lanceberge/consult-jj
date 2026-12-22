@@ -789,7 +789,7 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
     (consult-narrow source-key)))
 
 (defun consult-jj-revision--keep-source-predicate ()
-  "Keep Consult's source visibility check when narrowing has replaced the predicate."
+  "Keep source visibility check when narrowing has replaced the predicate."
   (when minibuffer-completion-predicate
     (setq-local minibuffer-completion-table
                 (apply-partially #'completion-table-with-predicate

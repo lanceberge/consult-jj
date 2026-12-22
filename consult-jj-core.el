@@ -66,7 +66,8 @@ KEY is a string in the format accepted by `kbd'."
 
 CHANGE-ID and COMMIT-ID are full identifiers.  DESCRIPTION is retained
 verbatim, including multiple lines.  AUTHOR-NAME, AUTHOR-EMAIL, and TIMESTAMP
-describe authorship.  BOOKMARKS is a list of local bookmark names.  CURRENT-P
+describe authorship.  MINE-P indicates that the configured user is the author.
+BOOKMARKS is a list of local bookmark names.  CURRENT-P
 is non-nil for `@', and PARENT-P is non-nil for commits in `@-'.
 
 SHORT-CHANGE-ID, CHANGE-ID-UNIQUE, CHANGE-ID-REMAINDER, SHORT-COMMIT-ID, and
@@ -105,7 +106,8 @@ rows used by the optional two-line commit presentation."
   two-line-graph-prefix
   two-line-graph-continuation
   remote-refs
-  local-refs)
+  local-refs
+  mine-p)
 
 (defun consult-jj-commit-id (commit)
   "Return COMMIT's full ID, or pass a revision string through unchanged."
