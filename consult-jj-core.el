@@ -190,8 +190,7 @@ in the selected revision."
 ;;; Revisions and references
 
 (cl-defstruct (consult-jj-bookmark
-               (:constructor consult-jj-bookmark-create)
-               (:copier nil))
+               (:constructor consult-jj-bookmark-create))
   "One Jujutsu bookmark candidate.
 
 NAME is the local name portion.  REMOTE is nil for a local bookmark and the
@@ -200,6 +199,7 @@ Jujutsu.  TARGET preserves Jujutsu's serialized target data, including
 conflicted targets.  TARGET-COMMIT is the fully populated normal target commit
 when one exists.  CONFLICTED-P is non-nil when TARGET is conflicted.
 TRUNK-P is non-nil when the normal target matches `trunk()'.
+MINE-P is non-nil when the bookmark matches the Mine filter.
 ABSENT-P marks a deletion or a bookmark awaiting its first push.
 REMOTE-REFS lists the present remote copies of a local bookmark."
   name
@@ -215,7 +215,8 @@ REMOTE-REFS lists the present remote copies of a local bookmark."
   tracking-ahead-count
   tracking-behind-count
   working-copy-behind-count
-  trunk-p)
+  trunk-p
+  mine-p)
 
 (cl-defstruct (consult-jj-tag
                (:constructor consult-jj-tag--create

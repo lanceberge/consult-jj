@@ -27,6 +27,7 @@
   "Choose a bookmark and create a child commit at its target.
 Interactively, browse all bookmarks.  Type l, r, t or c followed by SPC
 to narrow to local, remote, trunk or conflicted bookmarks, respectively.
+Type m followed by SPC to show bookmarks on commits you authored.
 A commit TARGET offers its attached bookmarks first.  A Git remote
 TARGET limits the picker to that remote."
   (interactive)

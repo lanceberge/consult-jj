@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'consult-jj-jj)
 (require 'consult-jj-diff)
 
@@ -49,6 +50,40 @@ index 1111111..2222222 100644
         (should (consult-jj-hunk-p hunk))
         (should (equal (consult-jj-hunk-new-path hunk) "file.txt"))
         (should (equal (consult-jj-hunk-source-rev hunk) "@"))))))
+
+(ert-deftest consult-jj-collect-bookmarks-classifies-target-authorship ()
+  (skip-unless (executable-find consult-jj-jj-executable))
+  (ert-with-temp-directory directory
+    (let ((remote (expand-file-name "remote/" directory))
+          (local (expand-file-name "local/" directory)))
+      (with-environment-variables (("JJ_CONFIG" null-device)
+                                   ("JJ_USER" "Test")
+                                   ("JJ_EMAIL" "test@example.org"))
+        (cl-flet ((jj (root &rest args) (apply #'consult-jj-jj-run root args)))
+          (jj directory "git" "init" "--colocate" remote)
+          (jj remote "metaedit" "--author" "Test <other@example.org>" "-m" "Other author")
+          (jj remote "bookmark" "create" "topic" "conflicted" "absent")
+          (jj directory "git" "clone" "--no-colocate" remote local)
+          (jj local "bookmark" "track" "topic@origin" "conflicted@origin" "absent@origin")
+          (jj local "new" "topic@origin" "-m" "Local target")
+          (jj local "bookmark" "move" "topic" "conflicted" "--to" "@")
+          (jj local "bookmark" "delete" "absent")
+          (jj remote "new" "-m" "Remote target")
+          (jj remote "bookmark" "move" "conflicted" "--to" "@")
+          (jj local "git" "fetch"))
+        (let ((bookmarks (consult-jj-collect-bookmarks local)))
+          (pcase-dolist (`(,revision ,mine ,conflicted ,absent)
+                         '(("topic" t nil nil)
+                           ("topic@origin" nil nil nil)
+                           ("conflicted" nil t nil)
+                           ("conflicted@origin" t nil nil)
+                           ("absent" nil nil t)))
+            (let ((bookmark (cl-find revision bookmarks :test #'equal
+                                     :key #'consult-jj-bookmark-revision)))
+              (should bookmark)
+              (should (eq mine (consult-jj-bookmark-mine-p bookmark)))
+              (should (eq conflicted (consult-jj-bookmark-conflicted-p bookmark)))
+              (should (eq absent (consult-jj-bookmark-absent-p bookmark))))))))))
 
 (provide 'consult-jj-jj-test)
 ;;; consult-jj-jj-test.el ends here

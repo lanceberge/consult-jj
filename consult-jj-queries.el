@@ -81,6 +81,7 @@ These references have the special remote name `git' and are displayed with an
    "\"{\\\"bookmark\\\":\", json(self),"
    "\",\\\"conflicted\\\":\", json(self.conflict()),"
    "\",\\\"trunk\\\":\", json(self.normal_target() && self.normal_target().contained_in(\"trunk()\")),"
+   "\",\\\"mine\\\":\", json(self.normal_target() && self.normal_target().mine()),"
    "if(self.normal_target() && self.tracking_present(), concat("
    "\",\\\"tracking_ahead_count\\\":\", json(self.tracking_ahead_count()),"
    "\",\\\"tracking_behind_count\\\":\", json(self.tracking_behind_count()))),"
@@ -438,6 +439,7 @@ RECORD may contain flat log fields or a serialized commit under `commit'."
                     (alist-get 'bookmark serialized) (alist-get 'normal_target serialized)
                     (alist-get 'conflicted serialized))))
     (setf (consult-jj-bookmark-trunk-p bookmark) (alist-get 'trunk serialized)
+          (consult-jj-bookmark-mine-p bookmark) (alist-get 'mine serialized)
           (consult-jj-bookmark-tracking-ahead-count bookmark)
           (alist-get 'tracking_ahead_count serialized)
           (consult-jj-bookmark-tracking-behind-count bookmark)

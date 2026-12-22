@@ -422,6 +422,7 @@ search term. Press =DEL= with empty input to return to the full revision list.
 | br  | Remote bookmarks                       |
 | bt  | Bookmarks pointing to =trunk()=          |
 | bc  | Conflicted bookmarks                   |
+| bm  | Bookmarks on commits you authored      |
 | c   | All commits                            |
 | cb  | Commits with local or remote bookmarks |
 | cc  | Conflicted commits                     |
@@ -442,12 +443,13 @@ search term. Press =DEL= with empty input to return to the full revision list.
 
 *** =consult-jj-bookmark=
 
-| Key | Narrow to                     |
-|-----+-------------------------------|
-| l   | Local bookmarks               |
-| r   | Remote bookmarks              |
-| t   | Bookmarks pointing to =trunk()= |
-| c   | Conflicted bookmarks          |
+| Key | Narrow to                                 |
+|-----+-------------------------------------------|
+| l   | Local bookmarks                           |
+| r   | Remote bookmarks                          |
+| t   | Bookmarks pointing to =trunk()=             |
+| c   | Conflicted bookmarks                      |
+| m   | Mine -- bookmarks on commits you authored |
 
 *** =consult-jj-log= and =consult-jj-timemachine=
 

@@ -58,7 +58,7 @@
                           (consult-jj-bookmark-create :name "release" :revision "release"
                                                       :trunk-p t)
                           (consult-jj-bookmark-create :name "topic" :revision "topic@origin"
-                                                      :remote "origin" :trunk-p t)))
+                                                      :remote "origin" :trunk-p t :mine-p t)))
          (consult-jj-bookmark-function (lambda (_root) bookmarks)))
     (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory))
               ((symbol-function 'consult-jj-jj-bookmark-stack-commit-ids) (lambda (_) nil)))
@@ -67,7 +67,46 @@
         (should (equal (choices "l SPC C-e") '("" ("topic" "release"))))
         (should (equal (choices "r SPC C-e") '("" ("topic@origin"))))
         (should (equal (choices "t SPC C-e") '("" ("release" "topic@origin"))))
+        (should (equal (choices "m SPC C-e") '("" ("topic@origin"))))
         (should (equal (choices "c SPC C-e") '("" ("topic"))))))))
+
+(ert-deftest consult-jj-bookmark-pickers-cache-mine-until-refresh ()
+  (let* ((topic (consult-jj-bookmark-create :name "topic" :revision "topic"))
+         (remote (consult-jj-bookmark-create :name "topic" :revision "topic@origin"
+                                             :remote "origin" :target '("other")))
+         (stable (consult-jj-bookmark-create :name "stable" :revision "stable"
+                                             :target '("owned")))
+         (bookmarks (list topic remote stable))
+         (consult-jj-bookmark-function (lambda (_) bookmarks))
+         (consult-jj-revision-sources '(consult-jj-revision-source-bookmark))
+         (consult-jj-annotations nil)
+         (consult-async-split-style 'perl)
+         calls
+         (consult-jj-bookmark-mine-predicate
+          (lambda (bookmark)
+            (push (consult-jj-bookmark-revision bookmark) calls)
+            (equal (consult-jj-bookmark-target-id bookmark) "owned")))
+         (pre-command-hook
+          (cons (lambda ()
+                  (when (eq this-command 'move-beginning-of-line)
+                    (setf (consult-jj-bookmark-target topic) '("other"))
+                    (consult-jj-session-refresh-once (expand-file-name default-directory))))
+                pre-command-hook)))
+    (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory))
+              ((symbol-function 'consult-jj-jj-bookmark-stack-commit-ids) #'ignore))
+      (pcase-dolist (`(,picker ,keys) '((consult-jj-bookmark "m SPC")
+                                       (consult-jj-revision "b m SPC")))
+        (dolist (refresh '(nil t))
+          (setq calls nil)
+          (setf (consult-jj-bookmark-target topic) '("owned"))
+          (let* ((input (concat keys " t DEL DEL " keys (if refresh " C-a C-e" " C-e")))
+                 (rows (cadr (consult-jj-test--choices picker input))))
+            (should (equal (mapcar #'consult--tofu-strip rows)
+                           (if refresh '("stable") '("topic" "stable")))))
+          (dolist (bookmark bookmarks)
+            (should (= (cl-count (consult-jj-bookmark-revision bookmark) calls :test #'equal)
+                       (if refresh 2 1)))
+            (should-not (consult-jj-bookmark-mine-p bookmark))))))))
 
 (ert-deftest consult-jj-bookmark-duplicate-labels-survive-stack-reordering ()
   (let* ((local (consult-jj-bookmark-create :name "topic@origin" :revision "topic@origin"
@@ -319,7 +358,7 @@
          (consult-jj-bookmark-function
           (lambda (_)
             (list (consult-jj-bookmark-create :revision "dev" :name "dev" :conflicted-p t)
-                  (consult-jj-bookmark-create :revision "main" :name "main" :trunk-p t)
+                  (consult-jj-bookmark-create :revision "main" :name "main" :trunk-p t :mine-p t)
                   (consult-jj-bookmark-create :revision "main@origin" :name "main"
                                               :remote "origin" :trunk-p t))))
          (consult-jj-tag-function (lambda (_) (list (consult-jj-tag-create :revision "v1"))))
@@ -340,6 +379,7 @@
         (should (equal (choices "b l SPC") '("" "dev" "main")))
         (should (equal (choices "b r SPC") '("" "main@origin")))
         (should (equal (choices "b t SPC") '("" "main" "main@origin")))
+        (should (equal (choices "b m SPC") '("" "main")))
         (should (equal (choices "b c SPC") '("" "dev")))
         (should (equal (choices "t SPC") '("" "v1")))
         (should (equal (choices "c SPC") '("" "alpha" "beta" "gamma" "delta")))

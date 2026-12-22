@@ -192,6 +192,14 @@ Return a string to display, or nil to omit the field."
   :type '(repeat function)
   :group 'consult-jj)
 
+(defcustom consult-jj-bookmark-mine-predicate nil
+  "Function deciding whether a bookmark matches the Mine filter.
+When nil, use Jujutsu's check for a target you authored.  Otherwise,
+call the function once per `consult-jj-bookmark' when building candidates,
+including on live refresh.  Return non-nil to include the bookmark."
+  :type '(choice (const :tag "Use Jujutsu's author check" nil) function)
+  :group 'consult-jj)
+
 (defun consult-jj-bookmark--collect-distances (bookmarks root)
   "Collect distances for BOOKMARKS in ROOT when that field is enabled."
   (when (and consult-jj-annotations
@@ -234,8 +242,18 @@ Return nil when there are no attached bookmarks."
              for revision = (consult-jj-bookmark-revision bookmark)
              for index from 0
              collect (consult-jj--bookmark-candidate
-                      bookmark (if (= 1 (gethash revision counts)) revision
-                                 (concat revision (consult--tofu-encode index)))))))
+                      (consult-jj-bookmark--classify bookmark)
+                      (if (= 1 (gethash revision counts)) revision
+                        (concat revision (consult--tofu-encode index)))))))
+
+(defun consult-jj-bookmark--classify (bookmark)
+  "Return BOOKMARK or a copy with the custom Mine result."
+  (if (null consult-jj-bookmark-mine-predicate)
+      bookmark
+    (let ((copy (copy-consult-jj-bookmark bookmark)))
+      (setf (consult-jj-bookmark-mine-p copy)
+            (funcall consult-jj-bookmark-mine-predicate bookmark))
+      copy)))
 
 (defun consult-jj-bookmark--stack-first (candidates root)
   "Order labeled bookmark CANDIDATES by their target on the stack in ROOT.
@@ -313,7 +331,7 @@ bookmark offered as the default candidate."
 
 (defconst consult-jj-bookmark-narrow
   '(:keys ((?l . "Local") (?r . "Remote")
-           (?t . "Trunk") (?c . "Conflicted"))
+           (?t . "Trunk") (?c . "Conflicted") (?m . "Mine"))
           :predicate consult-jj-bookmark--narrow-p)
   "Consult narrowing for bookmark candidates.")
 
@@ -327,7 +345,8 @@ bookmark offered as the default candidate."
       (?l (null (consult-jj-bookmark-remote bookmark)))
       (?r (consult-jj-bookmark-remote bookmark))
       (?t (consult-jj-bookmark-trunk-p bookmark))
-      (?c (consult-jj-bookmark-conflicted-p bookmark)))))
+      (?c (consult-jj-bookmark-conflicted-p bookmark))
+      (?m (consult-jj-bookmark-mine-p bookmark)))))
 
 (defun consult-jj-read-bookmark-live
     (bookmarks prompt &optional live-root default remote)
@@ -685,7 +704,8 @@ Sources may be omitted, reordered, or extended without advice."
 (defun consult-jj-revision ()
   "Choose a Jujutsu revision and run its source's action.
 With the default commit, bookmark, and tag sources, create a child
-of the selected revision.  See `consult-jj-revision-sources'."
+of the selected revision.  See `consult-jj-revision-sources'.
+Type bm followed by SPC to show bookmarks on commits you authored."
   (interactive)
   (let ((root (file-name-as-directory (expand-file-name (consult-jj-project-root)))))
     (consult-jj-revision--select

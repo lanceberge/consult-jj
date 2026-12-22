@@ -15,6 +15,18 @@ For hunk & commit previews, the default ='diff= option shows the diff of hunks/c
 
 Customize =consult-jj-squash-immutable-policy= to =ask= (the default), =ignore=, or =refuse=.
 
+** Bookmark narrowing
+
+The Mine filter (=m SPC= in =consult-jj-bookmark=, =bm SPC= in
+=consult-jj-revision=) checks each local and remote bookmark separately.
+By default, Jujutsu matches the target author's email against your configured
+email. Conflicted bookmarks and bookmarks without a target do not match.
+
+Set =consult-jj-bookmark-mine-predicate= to a function that takes a
+=consult-jj-bookmark= and returns non-nil to include it. The function runs
+once per bookmark when the picker builds its candidates, including on live
+refresh. Typing, narrowing, and widening reuse the result.
+
 ** Tag narrowing
 
 =consult-jj-tag-major-predicate=, =consult-jj-tag-minor-predicate=, and
