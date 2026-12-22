@@ -412,11 +412,22 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 
 *** =consult-jj-revision=
 
-| Key | Narrow to |
-|-----+-----------|
-| b   | Bookmarks |
-| c   | Commits   |
-| t   | Tags      |
+Type =br SPC= in an empty minibuffer to show remote bookmarks, then type a
+search term. Press =DEL= with empty input to return to the full revision list.
+
+| Key | Narrow to                              |
+|-----+----------------------------------------|
+| b   | All bookmarks                          |
+| bl  | Local bookmarks                        |
+| br  | Remote bookmarks                       |
+| bt  | Bookmarks pointing to =trunk()=          |
+| bc  | Conflicted bookmarks                   |
+| c   | All commits                            |
+| cb  | Commits with local or remote bookmarks |
+| cc  | Conflicted commits                     |
+| cd  | Divergent commits                      |
+| ct  | Tagged commits                         |
+| t   | All tags                               |
 
 *** =consult-jj-bookmark=
 

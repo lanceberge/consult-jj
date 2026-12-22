@@ -36,8 +36,8 @@
             (should (eq (lookup-key consult-jj-embark-commit-map (kbd "P")) #'ignore))))
       (consult-jj-embark-mode (if was-enabled 1 -1)))))
 
-(defun consult-jj-test--bookmark-choices (command keys)
-  "Return the minibuffer input and bookmark choices after KEYS in COMMAND."
+(defun consult-jj-test--choices (command keys)
+  "Return the minibuffer input and choices after KEYS in COMMAND."
   (catch 'choices
     (minibuffer-with-setup-hook
         (lambda ()
@@ -62,7 +62,7 @@
          (consult-jj-bookmark-function (lambda (_root) bookmarks)))
     (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory))
               ((symbol-function 'consult-jj-jj-bookmark-stack-commit-ids) (lambda (_) nil)))
-      (cl-flet ((choices (keys) (consult-jj-test--bookmark-choices #'consult-jj-bookmark keys)))
+      (cl-flet ((choices (keys) (consult-jj-test--choices #'consult-jj-bookmark keys)))
         (should (equal (choices "C-e") '("" ("topic" "release" "topic@origin"))))
         (should (equal (choices "l SPC C-e") '("" ("topic" "release"))))
         (should (equal (choices "r SPC C-e") '("" ("topic@origin"))))
@@ -109,12 +109,12 @@
                                                         (consult-jj-bookmark-set
                                                          (car (consult-jj-collect-commits root "z-near"))))
                                                       #'consult-jj-bookmark))
-                                 (should (equal (cadr (consult-jj-test--bookmark-choices command "C-e"))
+                                 (should (equal (cadr (consult-jj-test--choices command "C-e"))
                                                 '("z-near" "b-base" "a-side"))))
                                (let ((consult-jj-jj-global-flags
                                       (append '("--config" "revset-aliases.'trunk()'='b-base'")
                                               consult-jj-jj-global-flags)))
-                                 (should (equal (consult-jj-test--bookmark-choices #'consult-jj-bookmark "t SPC C-e")
+                                 (should (equal (consult-jj-test--choices #'consult-jj-bookmark "t SPC C-e")
                                                 '("" ("b-base")))))))))
 
 (ert-deftest consult-jj-restore-file-from-revision-prompts-in-order ()
@@ -309,6 +309,104 @@
       (should (equal (consult-jj--read-rebase-targets
                       source nil default-directory "Rebase destination: ")
                      (list source destination default-directory))))))
+
+(ert-deftest consult-jj-revision-narrows-by-source-and-filter ()
+  (let* ((consult-preview-key nil)
+         (consult-jj-annotations nil)
+         (consult-jj-revision-sources
+          (append consult-jj-revision-sources
+                  '((:name "Hidden" :narrow ?h :hidden t :items ("hidden")))))
+         (consult-jj-bookmark-function
+          (lambda (_)
+            (list (consult-jj-bookmark-create :revision "dev" :name "dev" :conflicted-p t)
+                  (consult-jj-bookmark-create :revision "main" :name "main" :trunk-p t)
+                  (consult-jj-bookmark-create :revision "main@origin" :name "main"
+                                              :remote "origin" :trunk-p t))))
+         (consult-jj-tag-function (lambda (_) (list (consult-jj-tag-create :revision "v1"))))
+         (consult-jj-log-function
+          (lambda (_root _tier)
+            (list (consult-jj-commit-create :description "alpha" :bookmarks '("dev"))
+                  (consult-jj-commit-create :description "beta" :remote-bookmarks '("dev@origin")
+                                            :divergent-p t)
+                  (consult-jj-commit-create :description "gamma" :conflicted-p t)
+                  (consult-jj-commit-create :description "delta" :tags '("v1"))))))
+    (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory))
+              ((symbol-function 'process-file) (lambda (&rest args) (ert-fail args))))
+      (cl-flet ((choices (keys)
+                  (pcase-let ((`(,input ,rows) (consult-jj-test--choices
+                                              #'consult-jj-revision (concat keys " C-e"))))
+                    (cons input (mapcar #'consult--tofu-strip rows)))))
+        (should (equal (choices "b SPC") '("" "dev" "main" "main@origin")))
+        (should (equal (choices "b l SPC") '("" "dev" "main")))
+        (should (equal (choices "b r SPC") '("" "main@origin")))
+        (should (equal (choices "b t SPC") '("" "main" "main@origin")))
+        (should (equal (choices "b c SPC") '("" "dev")))
+        (should (equal (choices "t SPC") '("" "v1")))
+        (should (equal (choices "c SPC") '("" "alpha" "beta" "gamma" "delta")))
+        (should (equal (choices "c b SPC") '("" "alpha" "beta")))
+        (should (equal (choices "c c SPC") '("" "gamma")))
+        (should (equal (choices "c d SPC") '("" "beta")))
+        (should (equal (choices "c t SPC") '("" "delta")))
+        (should (equal (choices "b r SPC DEL")
+                       '("" "dev" "main" "main@origin" "v1" "alpha" "beta" "gamma" "delta")))
+        (should (equal (choices "b r SPC b SPC") (choices "b SPC")))
+        (should (equal (choices "b r SPC h SPC") '("" "hidden")))
+        (should (equal (choices "b r SPC h SPC DEL") (choices "b r SPC DEL")))
+        (should (equal (car (choices "b r")) "br"))
+        (should (equal (car (choices "b x SPC")) "bx "))
+        (should (equal (car (choices "x b r SPC")) "xbr "))))))
+
+(ert-deftest consult-jj-read-revision-searches-filtered-bookmarks ()
+  (let* ((consult-jj-revision-sources '(consult-jj-revision-source-bookmark))
+         (remote (consult-jj-bookmark-create :name "main" :revision "main@origin" :remote "origin"))
+         (consult-jj-bookmark-function
+          (lambda (_)
+            (list (consult-jj-bookmark-create :name "dev" :revision "dev@origin" :remote "origin")
+                  (consult-jj-bookmark-create :name "main" :revision "main")
+                  remote))))
+    (should (eq remote (ert-simulate-keys (kbd "b r SPC m TAB M-v RET")
+                                          (consult-jj-read-revision nil default-directory))))))
+
+(ert-deftest consult-jj-revision-narrows-paired-bookmark-items ()
+  (let* ((remote (consult-jj-bookmark-create :revision "main@origin" :remote "origin"))
+         (source (copy-sequence consult-jj-revision-source-bookmark))
+         (consult-jj-revision-sources (list source))
+         (keys (kbd "b r SPC TAB M-v RET"))
+         selected)
+    (setf (plist-get source :items) (list (cons "Local" (consult-jj-bookmark-create :revision "main"))
+                                          (cons "Remote" remote))
+          (plist-get source :annotate) nil
+          (plist-get source :action) (lambda (value) (setq selected value)))
+    (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory)))
+      (should (eq remote (ert-simulate-keys keys (consult-jj-read-revision))))
+      (ert-simulate-keys keys (consult-jj-revision))
+      (should (eq remote selected)))))
+
+(ert-deftest consult-jj-revision-searches-refreshed-filtered-bookmarks ()
+  (let* ((consult-preview-key nil)
+         (consult-jj-annotations nil)
+         (remote (consult-jj-bookmark-create :name "new" :revision "new@origin" :remote "origin"))
+         (bookmarks (list (consult-jj-bookmark-create :name "old" :revision "old@origin"
+                                                      :remote "origin")))
+         (consult-jj-bookmark-function (lambda (_) bookmarks))
+         selected
+         (source (copy-sequence consult-jj-revision-source-bookmark))
+         (consult-jj-revision-sources (list source))
+         (pre-command-hook
+          (cons (lambda ()
+                  (when (eq this-command 'move-end-of-line)
+                    (push remote bookmarks)
+                    (push (consult-jj-bookmark-create :name "new" :revision "new") bookmarks)
+                    (consult-jj-session-refresh-once default-directory)))
+                pre-command-hook)))
+    (setf (plist-get source :narrow) ?x
+          (plist-get source :category) 'custom-bookmark
+          (plist-get source :action) (lambda (value) (push value selected)))
+    (cl-letf (((symbol-function 'consult-jj-project-root) (lambda () default-directory)))
+      (should (equal (car (consult-jj-test--choices #'consult-jj-revision "b r SPC C-e"))
+                     "br "))
+      (ert-simulate-keys (kbd "x r SPC C-e n TAB M-v RET") (consult-jj-revision))
+      (should (equal selected (list remote))))))
 
 (ert-deftest consult-jj-revision-starts-with-empty-input ()
   (let ((consult-async-split-style 'perl)

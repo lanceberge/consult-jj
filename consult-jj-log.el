@@ -70,8 +70,11 @@ candidate refresh."
   (consult-jj-commit-display--display-commit commit-id))
 
 (defun consult-jj-commit-display--narrow-p (candidate)
-  "Return non-nil if CANDIDATE matches the active narrowing key."
-  (let ((commit (get-text-property 0 'consult-jj-commit candidate)))
+  "Match a commit or its display string CANDIDATE against the active key."
+  (when-let* ((commit (if (stringp candidate)
+                          (get-text-property 0 'consult-jj-commit candidate)
+                        candidate))
+              ((consult-jj-commit-p commit)))
     (pcase consult--narrow
       (?b (or (consult-jj-commit-bookmarks commit)
               (consult-jj-commit-remote-bookmarks commit)))

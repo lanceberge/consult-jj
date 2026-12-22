@@ -311,9 +311,18 @@ PROMPT defaults to `Jujutsu bookmarks: '.  DEFAULT, when non-nil, is the
 bookmark offered as the default candidate."
   (consult-jj-read-bookmark-live bookmarks prompt nil default))
 
+(defconst consult-jj-bookmark-narrow
+  '(:keys ((?l . "Local") (?r . "Remote")
+           (?t . "Trunk") (?c . "Conflicted"))
+          :predicate consult-jj-bookmark--narrow-p)
+  "Consult narrowing for bookmark candidates.")
+
 (defun consult-jj-bookmark--narrow-p (candidate)
-  "Return non-nil if CANDIDATE matches the active narrowing key."
-  (let ((bookmark (get-text-property 0 'consult-jj-bookmark candidate)))
+  "Match a bookmark or its display string CANDIDATE against the active key."
+  (when-let* ((bookmark (if (stringp candidate)
+                            (get-text-property 0 'consult-jj-bookmark candidate)
+                          candidate))
+              ((consult-jj-bookmark-p bookmark)))
     (pcase consult--narrow
       (?l (null (consult-jj-bookmark-remote bookmark)))
       (?r (consult-jj-bookmark-remote bookmark))
@@ -342,10 +351,7 @@ DEFAULT, when non-nil, is the bookmark offered as the default candidate."
        candidates)
      prompt
      :async-wrap #'consult-jj-session-async-wrap
-     :narrow (and live-root
-                  '(:keys ((?l . "Local") (?r . "Remote")
-                           (?t . "Trunk") (?c . "Conflicted"))
-                          :predicate consult-jj-bookmark--narrow-p))
+     :narrow (and live-root consult-jj-bookmark-narrow)
      :require-match t
      :lookup (apply-partially #'consult--lookup-prop 'consult-jj-bookmark)
      :default (consult-jj-bookmark--default-candidate default candidates))))
@@ -605,8 +611,9 @@ CANDIDATE is the original completion display string."
 ;;; Multi-source revision selection
 
 (defvar consult-jj-revision-source-bookmark
-  '(:name "Bookmark"
+  `(:name "Bookmark"
           :narrow ?b
+          :consult-jj-narrow ,consult-jj-bookmark-narrow
           :category consult-jj-bookmark
           :annotate (lambda (candidate)
                       (consult-jj-annotation candidate 'consult-jj-bookmark
@@ -628,8 +635,9 @@ CANDIDATE is the original completion display string."
   "Tag source used for revision selection.")
 
 (defvar consult-jj-revision-source-commit
-  '(:name "Commit"
+  `(:name "Commit"
           :narrow ?c
+          :consult-jj-narrow ,consult-jj-commit-narrow
           :category consult-jj-commit
           :annotate (lambda (candidate)
                       (consult-jj-annotation candidate 'consult-jj-commit
@@ -669,7 +677,7 @@ project root."
         (file-name-as-directory
          (expand-file-name (or root (consult-jj-project-root)))))
   (consult-jj-revision--select
-   (consult-jj-revision--sources-without-actions)
+   consult-jj-revision-sources
    (or prompt "Jujutsu revisions: ") root nil))
 
 (defun consult-jj-revision--select (configured-sources prompt root live-p)
@@ -677,23 +685,73 @@ project root."
 When LIVE-P is non-nil, register refreshable sessions for the sources."
   (let* ((default-directory root)
          (consult-async-split-style nil)
-         (sources (if live-p
-                      (mapcar (lambda (source)
-                                (consult-jj-revision--live-source source root))
-                              (consult--multi-enabled-sources configured-sources))
-                    configured-sources))
+         (sources (cl-loop for source across (consult--multi-enabled-sources configured-sources)
+                           for copy = (if live-p
+                                          (consult-jj-revision--live-source source root)
+                                        (plist-put (copy-sequence source) :action nil))
+                           do (cl-remf copy :enabled)
+                           collect copy))
          (selected
-          (consult-jj-read-with-revset
-           #'consult--multi sources
-           :prompt prompt
-           :require-match t
-           :sort nil
-           :history '(:input consult--line-history))))
+          (minibuffer-with-setup-hook #'consult-jj-revision--keep-source-predicate
+            (consult-jj-read-with-revset
+             #'consult--multi sources
+             :keymap (consult-jj-revision--keymap sources)
+             :narrow (when-let* ((keys (consult--multi-narrow sources)))
+                       (list :keys keys :predicate #'always))
+             :prompt prompt
+             :require-match t
+             :sort nil
+             :history '(:input consult--line-history)))))
     (if (consult-jj-commit-p selected)
         (progn
           (when live-p (consult-jj-revision--act-on-revset-commit sources selected))
           selected)
       (consult-jj-revision--candidate-value (car selected)))))
+
+(defun consult-jj-revision--keymap (sources)
+  "Extend Consult narrowing with the filters of enabled SOURCES."
+  (let ((map (make-sparse-keymap))
+        filters)
+    (dolist (source sources)
+      (when-let* ((config (plist-get source :consult-jj-narrow)))
+        (pcase-dolist (`(,key . ,name) (consult--multi-narrow (list source)))
+          (pcase-dolist (`(,suffix . ,label) (plist-get config :keys))
+            (push (list (string key suffix) (concat name " / " label)
+                        (plist-get config :predicate))
+                  filters)))))
+    (keymap-set map "SPC"
+                `(menu-item "" nil :filter
+                            ,(apply-partially #'consult-jj-revision--narrow-space filters)))
+    map))
+
+(defun consult-jj-revision--narrow-space (filters _)
+  "Return a narrowing command when the full input names one of FILTERS."
+  (when-let* ((entry (assoc (minibuffer-contents-no-properties) filters)))
+    (lambda ()
+      (interactive)
+      (apply #'consult-jj-revision--narrow entry))))
+
+(defun consult-jj-revision--narrow (keys label predicate)
+  "Narrow to KEYS using PREDICATE and display LABEL."
+  (delete-minibuffer-contents)
+  (let* ((source-key (aref keys 0))
+         (filter-key (aref keys 1))
+         (consult--narrow-config
+          (list :keys (list (cons source-key label))
+                :predicate
+                (lambda (candidate)
+                  (let ((consult--narrow filter-key)
+                        (value (cdr (get-text-property 0 'multi-category candidate))))
+                    (funcall predicate (consult-jj-revision--candidate-value value)))))))
+    (consult-narrow source-key)))
+
+(defun consult-jj-revision--keep-source-predicate ()
+  "Keep Consult's source visibility check when narrowing replaces the predicate."
+  (when minibuffer-completion-predicate
+    (setq-local minibuffer-completion-table
+                (apply-partially #'completion-table-with-predicate
+                                 minibuffer-completion-table minibuffer-completion-predicate t))
+    (setq-local minibuffer-completion-predicate nil)))
 
 (defun consult-jj-revision--act-on-revset-commit (sources commit)
   "Apply the enabled commit source's action to COMMIT after leaving the picker.
@@ -768,16 +826,6 @@ Use the standard commit source when SOURCES contains only other categories."
           (get-text-property 0 'consult-jj-commit candidate)
           candidate)
     candidate))
-
-(defun consult-jj-revision--sources-without-actions ()
-  "Return configured revision sources with their default actions removed."
-  (mapcar
-   (lambda (source)
-     (let ((copy
-            (copy-sequence
-             (if (symbolp source) (symbol-value source) source))))
-       (plist-put copy :action nil)))
-   consult-jj-revision-sources))
 
 (defun consult-jj-revision--bookmark-items ()
   "Return structured bookmark revision items for `default-directory'."
