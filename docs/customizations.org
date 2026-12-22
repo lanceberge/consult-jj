@@ -52,3 +52,6 @@ bookmark to create a PR on. If you prefer different semantics, modify ==consult-
 
 Set =consult-jj-annotations= to =nil= to disable all annotations.
 =consult-jj-annotation-separator= controls spacing between fields.
+
+=consult-jj-file-annotations= includes =consult-jj-annotate-file-addition-or-removal=
+by default. This field displays “New File” or “Removed File” beside the path.

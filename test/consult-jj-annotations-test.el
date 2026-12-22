@@ -57,6 +57,13 @@
       (check 'consult-jj-modified-file
              (consult-jj-modified-file-create :conflicted-p t :added 2 :removed 1)
              consult-jj-file-annotations "conflicted | +2 -1")
+      (dolist (case '((added "New File | +0 -0")
+                      (removed "Removed File | +0 -0")
+                      (deleted "Removed File | +0 -0")
+                      (modified "+0 -0")))
+        (check 'consult-jj-modified-file
+               (consult-jj-modified-file-create :status (car case) :added 0 :removed 0)
+               consult-jj-file-annotations (cadr case)))
       (check 'consult-jj-hunk (consult-jj-hunk-create :added 1)
              consult-jj-hunk-annotations "+1 -0")
       (check 'consult-jj-conflicted-file file consult-jj-conflicted-file-annotations

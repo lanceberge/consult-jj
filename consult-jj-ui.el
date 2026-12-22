@@ -362,6 +362,7 @@ also shows the remainder of Jujutsu's normal abbreviated display."
 
 (defcustom consult-jj-file-annotations
   '(consult-jj-annotate-file-conflict
+    consult-jj-annotate-file-addition-or-removal
     consult-jj-annotate-file-line-counts
     consult-jj-annotate-file-rename-source)
   "Ordered field functions used to annotate modified-file candidates.
@@ -454,6 +455,19 @@ completion candidate.  It returns one styled string, or nil to omit the field."
   "Return FILE's conflict field, or nil."
   (consult-jj-annotations--conflict
    (consult-jj-modified-file-conflicted-p file)))
+
+(defun consult-jj-annotate-file-addition-or-removal (file _candidate)
+  "Return a label when FILE was added or removed."
+  (pcase (consult-jj-modified-file-status file)
+    ('added (consult-jj-annotations--foreground "New File" 'success))
+    ((or 'removed 'deleted)
+     (consult-jj-annotations--foreground "Removed File" 'error))))
+
+(defun consult-jj-annotations--foreground (label face)
+  "Color LABEL with the foreground of FACE."
+  (if-let* ((color (face-foreground face nil t)))
+      (propertize label 'face (list :foreground color))
+    label))
 
 (defun consult-jj-annotate-file-line-counts (file _candidate)
   "Return FILE's added and removed line-count field, or nil."
