@@ -441,6 +441,9 @@ Some minibuffer menus support [[https://github.com/minad/consult#narrowing-and-g
 | Key | Narrow to        |
 |-----+------------------|
 | c   | Conflicted files |
+| n   | New files        |
+| r   | Renamed files    |
+| d   | Deleted files    |
 
 ** Customizing behavior
 

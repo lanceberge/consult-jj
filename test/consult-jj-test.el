@@ -166,10 +166,14 @@
                           action (list :type type :target target) nil t)))))
       (should (equal prompts '(revision file file file))))))
 
-(ert-deftest consult-jj-modified-files-narrows-to-conflicts ()
-  (let ((files (list (consult-jj-modified-file-create :after-path "one")
-                     (consult-jj-modified-file-create :after-path "two"
-                                                      :conflicted-p t)))
+(ert-deftest consult-jj-modified-files-narrowing ()
+  (let ((files (list (consult-jj-modified-file-create :after-path "one" :status 'added)
+                     (consult-jj-modified-file-create :after-path "two" :status 'added
+                                                      :conflicted-p t)
+                     (consult-jj-modified-file-create :before-path "old" :after-path "three"
+                                                      :status 'renamed)
+                     (consult-jj-modified-file-create :before-path "four" :status 'removed)
+                     (consult-jj-modified-file-create :before-path "five" :status 'deleted)))
         (consult-async-split-style 'perl)
         (consult-jj-modified-files-preview-style 'none)
         (consult-jj-conflicted-files-preview-style 'none))
@@ -197,9 +201,13 @@
                            nil t))
                       (ert-simulate-keys (kbd keys)
                                          (funcall (or command #'consult-jj-modified-files)))))))
-        (should (equal (prompt-state-after "C-e") '("" ("one" "two"))))
+        (let ((all '("" ("one" "two" "three" "four" "five"))))
+          (should (equal (prompt-state-after "C-e") all))
+          (should (equal (prompt-state-after "c SPC DEL C-e") all)))
         (should (equal (prompt-state-after "c SPC C-e") '("" ("two"))))
-        (should (equal (prompt-state-after "c SPC DEL C-e") '("" ("one" "two"))))
+        (should (equal (prompt-state-after "n SPC C-e") '("" ("one" "two"))))
+        (should (equal (prompt-state-after "r SPC C-e") '("" ("three"))))
+        (should (equal (prompt-state-after "d SPC C-e") '("" ("four" "five"))))
         (should (equal (prompt-state-after "C-e" #'consult-jj-conflicted-files)
                        '("" ("two"))))))))
 
