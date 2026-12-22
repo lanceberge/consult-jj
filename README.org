@@ -428,6 +428,17 @@ search term. Press =DEL= with empty input to return to the full revision list.
 | cd  | Divergent commits                      |
 | ct  | Tagged commits                         |
 | t   | All tags                               |
+| tx  | SemVer major releases                  |
+| ty  | SemVer minor releases                  |
+| tz  | SemVer patch releases                  |
+
+*** =consult-jj-tag=
+
+| Key | Narrow to             |
+|-----+-----------------------|
+| x   | SemVer major releases |
+| y   | SemVer minor releases |
+| z   | SemVer patch releases |
 
 *** =consult-jj-bookmark=
 

@@ -218,7 +218,12 @@ REMOTE-REFS lists the present remote copies of a local bookmark."
   trunk-p)
 
 (cl-defstruct (consult-jj-tag
-               (:constructor consult-jj-tag-create)
+               (:constructor consult-jj-tag--create
+                             (&key name remote revision target target-commit
+                                   conflicted-p targetless-p
+                              &aux (version-kind
+                                    (consult-jj-tag--version-kind
+                                     (or name (unless remote revision))))))
                (:copier nil))
   "One Jujutsu tag candidate.
 
@@ -226,14 +231,80 @@ NAME is the local name portion.  REMOTE is nil for a local tag and the exact
 remote name otherwise.  REVISION is the exact revision accepted by Jujutsu.
 TARGET preserves Jujutsu's serialized target data.  TARGET-COMMIT is the fully
 populated normal target commit when one exists.  CONFLICTED-P is non-nil when
-TARGET is conflicted.  TARGETLESS-P is non-nil when the tag has no target."
+TARGET is conflicted.  TARGETLESS-P is non-nil when the tag has no target.
+VERSION-KIND is `major', `minor', or `patch' for SemVer tags, nil otherwise.
+NARROW-KINDS lists the categories whose predicates matched at creation."
   name
   remote
   revision
   target
   target-commit
   conflicted-p
-  targetless-p)
+  targetless-p
+  version-kind
+  narrow-kinds)
+
+(defconst consult-jj-tag--semver-regexp
+  (rx-let ((numeric-id (or "0" (seq (in "1-9") (* (in "0-9")))))
+           (id-char (in "0-9A-Za-z-"))
+           (prerelease-id (or numeric-id
+                              (seq (* (in "0-9")) (in "A-Za-z-") (* id-char))))
+           (dotted (id) (seq id (* "." id))))
+    (rx string-start (optional "v")
+        numeric-id "." (group numeric-id) "." (group numeric-id)
+        (optional "-" (dotted prerelease-id))
+        (optional "+" (dotted (+ id-char)))
+        string-end))
+  "Match a SemVer tag, capturing the minor and patch components.")
+
+(defun consult-jj-tag--version-kind (name)
+  "Return the SemVer classification of NAME, or nil for other tags."
+  (let ((case-fold-search nil))
+    (save-match-data
+      (when (and (stringp name) (string-match consult-jj-tag--semver-regexp name))
+        (cond
+         ((not (equal (match-string 2 name) "0")) 'patch)
+         ((not (equal (match-string 1 name) "0")) 'minor)
+         (t 'major))))))
+
+(defun consult-jj-tag-semver-major-p (tag)
+  "Return non-nil if TAG has a SemVer with zero minor and patch."
+  (eq (consult-jj-tag-version-kind tag) 'major))
+
+(defun consult-jj-tag-semver-minor-p (tag)
+  "Return non-nil if TAG has a SemVer with nonzero minor and zero patch."
+  (eq (consult-jj-tag-version-kind tag) 'minor))
+
+(defun consult-jj-tag-semver-patch-p (tag)
+  "Return non-nil if TAG has a SemVer with nonzero patch."
+  (eq (consult-jj-tag-version-kind tag) 'patch))
+
+(defcustom consult-jj-tag-major-predicate #'consult-jj-tag-semver-major-p
+  "Function deciding whether a tag matches the Major filter.
+Called once per `consult-jj-tag' at creation.  Return non-nil to include it."
+  :type 'function
+  :group 'consult-jj)
+
+(defcustom consult-jj-tag-minor-predicate #'consult-jj-tag-semver-minor-p
+  "Function deciding whether a tag matches the Minor filter.
+Called once per `consult-jj-tag' at creation.  Return non-nil to include it."
+  :type 'function
+  :group 'consult-jj)
+
+(defcustom consult-jj-tag-patch-predicate #'consult-jj-tag-semver-patch-p
+  "Function deciding whether a tag matches the Patch filter.
+Called once per `consult-jj-tag' at creation.  Return non-nil to include it."
+  :type 'function
+  :group 'consult-jj)
+
+(defun consult-jj-tag-create (&rest arguments)
+  "Create a tag from keyword ARGUMENTS and cache its narrowing categories."
+  (let ((tag (apply #'consult-jj-tag--create arguments)))
+    (setf (consult-jj-tag-narrow-kinds tag)
+          (delq nil (list (and (funcall consult-jj-tag-major-predicate tag) 'major)
+                          (and (funcall consult-jj-tag-minor-predicate tag) 'minor)
+                          (and (funcall consult-jj-tag-patch-predicate tag) 'patch))))
+    tag))
 
 (cl-defstruct (consult-jj-git-remote
                (:constructor consult-jj-git-remote-create)

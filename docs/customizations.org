@@ -15,6 +15,15 @@ For hunk & commit previews, the default ='diff= option shows the diff of hunks/c
 
 Customize =consult-jj-squash-immutable-policy= to =ask= (the default), =ignore=, or =refuse=.
 
+** Tag narrowing
+
+=consult-jj-tag-major-predicate=, =consult-jj-tag-minor-predicate=, and
+=consult-jj-tag-patch-predicate= control the corresponding filters in both
+tag and revision pickers. Each function receives a =consult-jj-tag= and
+returns non-nil to include it. By default, the predicates use the tag’s
+SemVer classification. Both pickers reuse the results computed when the
+tag was collected.
+
 ** Untracking files
 
 - =consult-jj-file-untrack-ignore= :: Use ='prompt= or ='always= to add missing rules (default ='never=).

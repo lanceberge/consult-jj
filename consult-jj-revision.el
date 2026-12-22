@@ -516,12 +516,33 @@ The function receives the repository root and must return a list of
 PROMPT defaults to `Jujutsu tags: '."
   (consult-jj-tag--read tags prompt nil))
 
+(defconst consult-jj-tag-narrow
+  '(:keys ((?x . "Major") (?y . "Minor") (?z . "Patch"))
+          :predicate consult-jj-tag--narrow-p)
+  "Consult narrowing for tag candidates.")
+
+(defun consult-jj-tag--narrow-p (candidate)
+  "Match a tag or its display string CANDIDATE against the active key."
+  (when-let* ((tag (if (stringp candidate)
+                       (get-text-property 0 'consult-jj-tag candidate)
+                     candidate))
+              ((consult-jj-tag-p tag)))
+    (memq (pcase consult--narrow
+            (?x 'major)
+            (?y 'minor)
+            (?z 'patch))
+          (consult-jj-tag-narrow-kinds tag))))
+
 (defun consult-jj-tag--read (tags prompt live-root)
   "Read one of TAGS using PROMPT, or return nil.
 When LIVE-ROOT is non-nil, register a refreshable tag session there."
   (let ((candidates (consult-jj-tag-candidates tags))
+        (consult-async-split-styles-alist (copy-tree consult-async-split-styles-alist))
         (state (consult-jj-tag-preview-state)))
     (when candidates
+      (cl-remf (alist-get (or consult-async-split-style 'none)
+                          consult-async-split-styles-alist)
+               :initial)
       (consult--read
        (if live-root
            (consult-jj-session-collection
@@ -531,6 +552,7 @@ When LIVE-ROOT is non-nil, register a refreshable tag session there."
          candidates)
        :prompt (or prompt "Jujutsu tags: ")
        :category 'consult-jj-tag
+       :narrow consult-jj-tag-narrow
        :annotate (consult-jj-annotator 'consult-jj-tag
                                        consult-jj-tag-annotations)
        :require-match t
@@ -623,8 +645,9 @@ CANDIDATE is the original completion display string."
   "Bookmark source used for revision selection.")
 
 (defvar consult-jj-revision-source-tag
-  '(:name "Tag"
+  `(:name "Tag"
           :narrow ?t
+          :consult-jj-narrow ,consult-jj-tag-narrow
           :category consult-jj-tag
           :annotate (lambda (candidate)
                       (consult-jj-annotation candidate 'consult-jj-tag
@@ -746,7 +769,7 @@ When LIVE-P is non-nil, register refreshable sessions for the sources."
     (consult-narrow source-key)))
 
 (defun consult-jj-revision--keep-source-predicate ()
-  "Keep Consult's source visibility check when narrowing replaces the predicate."
+  "Keep Consult's source visibility check when narrowing has replaced the predicate."
   (when minibuffer-completion-predicate
     (setq-local minibuffer-completion-table
                 (apply-partially #'completion-table-with-predicate
@@ -812,10 +835,11 @@ Use the standard commit source when SOURCES contains only other categories."
 
 (defun consult-jj-revision--preview-state (constructor)
   "Adapt the preview state from CONSTRUCTOR to revision display candidates."
-  (when-let* ((state (funcall constructor)))
-    (lambda (action candidate)
-      (funcall state action
-               (consult-jj-revision--candidate-value candidate)))))
+  (if-let* ((state (funcall constructor)))
+      (lambda (action candidate)
+        (funcall state action
+                 (consult-jj-revision--candidate-value candidate)))
+    #'ignore))
 
 (defun consult-jj-revision--candidate-value (candidate)
   "Return the structured revision represented by CANDIDATE."
