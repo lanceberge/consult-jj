@@ -302,6 +302,12 @@ When nil, do not run a command after cloning."
   :type '(choice (const :tag "None" nil) function)
   :group 'consult-jj)
 
+(defcustom consult-jj-git-push-multiple-bookmarks-policy 'prompt
+  "How `consult-jj-git-push' handles a commit with several local bookmarks."
+  :type '(choice (const :tag "Prompt for one bookmark" prompt)
+                 (const :tag "Push all bookmarks on the commit" all))
+  :group 'consult-jj)
+
 ;;;###autoload
 (defun consult-jj-git-init ()
   "Initialize a Git-backed Jujutsu repository in the current directory.
@@ -342,29 +348,32 @@ then prompt for an existing parent directory.  Run
 
 ;;;###autoload
 (defun consult-jj-git-push (&optional target)
-  "Push to a Git remote TARGET or push the local bookmark on a commit TARGET.
+  "Push to a Git remote TARGET or push local bookmarks on a commit TARGET.
 Interactively, run jj git push with Jujutsu's default selection.
-For a commit, prompt for a description or bookmark when needed and
-return the pushed bookmark name, or nil if the push was skipped.
+For a commit, prompt for a description or bookmark when needed.
+With several local bookmarks, follow
+`consult-jj-git-push-multiple-bookmarks-policy'.
+Return the first pushed bookmark name for a commit, or nil if skipped.
 Create an empty child of each newly pushed commit that has no children.
 Edit the new child when pushing a selected commit or the working copy."
   (interactive)
   (let* ((root (consult-jj-project-root))
          (remote (and (consult-jj-git-remote-p target) target))
-         (bookmark (and target (not remote)
-                        (consult-jj-git--push-bookmark target root))))
-    (when (or remote bookmark (null target))
+         (bookmarks (and target (not remote)
+                         (consult-jj-git--push-bookmarks target root))))
+    (when (or remote bookmarks (null target))
       ;; Compare ref targets because Jujutsu can push several refs, or none.
       (let ((before (consult-jj-git--remote-leaf-refs root))
             (working-copy (consult-jj-jj-resolve-single-revision "@" root)))
         (apply #'consult-jj-jj-run root "git" "push"
                (cond (remote (list (concat "--remote=" (consult-jj-git-remote-name remote))))
-                     (bookmark (list "-b" (consult-jj-jj-exact-pattern bookmark)))))
+                     (bookmarks (cl-loop for name in bookmarks
+                                         append (list "-b" (consult-jj-jj-exact-pattern name))))))
         (unwind-protect
             (let* ((updated (seq-difference (consult-jj-git--remote-leaf-refs root) before))
                    (commits (delete-dups (mapcar #'car updated)))
                    (edit (when commits
-                           (if bookmark
+                           (if bookmarks
                                (car commits)
                              (consult-jj-jj-resolve-single-revision "@" root)))))
               ;; When the push makes @ immutable, jj creates its own child
@@ -378,7 +387,7 @@ Edit the new child when pushing a selected commit or the working copy."
                     (run-hooks 'consult-jj-commit-modified-hook)))))
           (consult-jj-git-remote-notify-change root)))
       (let ((result (message "Pushed to remote")))
-        (or bookmark result)))))
+        (or (car bookmarks) result)))))
 
 (defun consult-jj-git--remote-leaf-refs (root)
   "Return the commit IDs and remote ref identities on leaf commits in ROOT."
@@ -400,20 +409,26 @@ Edit the new child when pushing a selected commit or the working copy."
                  " ++ \"\\n\")).join(\"\")")))
     "\n" t)))
 
-(defun consult-jj-git--push-bookmark (commit root)
-  "Choose or set a local bookmark on COMMIT in ROOT before pushing."
-  (let ((enable-recursive-minibuffers t)
-        (bookmark (car (consult-jj-commit-bookmarks commit))))
-    (if (string-blank-p (or (consult-jj-commit-description commit) ""))
-        (when-let* ((description (consult-jj-commit-describe commit))
-                    ((not (string-blank-p description))))
-          (or bookmark
-              (let* ((id (consult-jj-commit-id commit))
-                     (change-id (or (consult-jj-commit-change-id commit)
-                                    (consult-jj-jj-revision-change-id id root))))
-                (consult-jj-bookmark-set
-                 (consult-jj-jj-rewritten-commit-id id change-id root)))))
-      (or bookmark (consult-jj-bookmark-set commit)))))
+(defun consult-jj-git--push-bookmarks (commit root)
+  "Return the local bookmark names to push for COMMIT in ROOT, or nil."
+  (let* ((enable-recursive-minibuffers t)
+         (attached (consult-jj-commit-bookmarks commit))
+         (names (if (and (cdr attached)
+                         (eq consult-jj-git-push-multiple-bookmarks-policy 'prompt))
+                    (consult-jj-bookmark-local-target-names commit root "Push bookmark: ")
+                  attached))
+         (needs-description (string-blank-p (or (consult-jj-commit-description commit) ""))))
+    (when (or (not needs-description)
+              (not (string-blank-p (or (consult-jj-commit-describe commit) ""))))
+      (or names
+          (ensure-list
+           (consult-jj-bookmark-set
+            (if needs-description
+                (let* ((id (consult-jj-commit-id commit))
+                       (change-id (or (consult-jj-commit-change-id commit)
+                                      (consult-jj-jj-revision-change-id id root))))
+                  (consult-jj-jj-rewritten-commit-id id change-id root))
+              commit)))))))
 
 (defun consult-jj-git--read-clone-url ()
   "Read the Git repository URL for `consult-jj-git-clone'."

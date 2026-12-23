@@ -27,6 +27,13 @@ Set =consult-jj-bookmark-mine-predicate= to a function that takes a
 once per bookmark when the picker builds its candidates, including on live
 refresh. Typing, narrowing, and widening reuse the result.
 
+** Pushing a commit with several bookmarks
+
+By default, =consult-jj-git-push-multiple-bookmarks-policy= is =prompt=.
+=consult-jj-git-push= lets you choose one of the commit’s local bookmarks
+or use Embark actions on it. Set the option to =all= to push every local
+bookmark on that commit in one push.
+
 ** Tag narrowing
 
 =consult-jj-tag-major-predicate=, =consult-jj-tag-minor-predicate=, and
